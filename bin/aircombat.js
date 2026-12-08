@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+// aircombat: air combat for Microsoft Flight Simulator 2024 (Linux/Proton or
+// Windows) over SimConnect.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { SCENARIOS } from '../src/scenarios.js';
+import { Audio } from '../src/audio.js';
+import { Input } from '../src/input.js';
+import { Game, MODEL_PATTERNS } from '../src/game.js';
+
+const DEFAULTS = {
+  host: '127.0.0.1',
+  port: 500,
+  skill: 'veteran', // rookie | veteran | ace
+  toughness: 1.5, // player hit points relative to the enemy's
+  hitFrac: 0.55,
+  failures: true, // damage -> sim failures (hydraulics, electrics, engines)
+  god: false,
+  loop: false,
+  aimTone: true,
+  growl: true,
+  callouts: true,
+  voice: true,
+  volume: 0.7,
+  signs: { pitch: -1, bank: -1 }, // SimConnect: nose up and right bank are negative
+  joystick: '/dev/input/js0',
+  keyboard: true,
+  // X11 keycodes: 105 Right Ctrl, 62 Right Shift, 135 Menu, 110 Home, 115 End
+  bind: {
+    guns: { buttons: [0], keys: [105] },
+    missile: { buttons: [1], keys: [62] },
+    flares: { buttons: [2], keys: [135] },
+    restart: { buttons: [], keys: [110] },
+    end: { buttons: [], keys: [115] },
+  },
+  models: {}, // e.g. { "ww2_fighter": "P-51D", "jet_fighter": "F/A-18E" }
+};
+
+const CFG_PATH = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'aircombat', 'config.json');
+
+function loadConfig() {
+  let user = {};
+  if (fs.existsSync(CFG_PATH)) user = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
+  return { ...DEFAULTS, ...user, bind: { ...DEFAULTS.bind, ...(user.bind || {}) }, signs: { ...DEFAULTS.signs, ...(user.signs || {}) } };
+}
+
+function parseArgs(argv) {
+  const pos = [], opt = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split('=');
+      if (v !== undefined) opt[k] = v;
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness'].includes(k)) opt[k] = argv[++i];
+      else opt[k] = true;
+    } else pos.push(a);
+  }
+  return { pos, opt };
+}
+
+function usage() {
+  console.log(`usage: aircombat <command> [options]
+
+commands:
+  list                    scenarios
+  play <scenario>         start a fight around your aircraft (fly first!)
+  aircraft                installed aircraft and the enemy models chosen
+  calibrate               show your attitude as the sim reports it
+  input                   show joystick buttons and key codes as you press them
+  sounds                  play every sound effect
+  selftest                run all scenarios headless (no sim)
+
+options for play:
+  --skill rookie|veteran|ace   enemy skill (default ${DEFAULTS.skill})
+  --god                        you can't be hurt
+  --loop                       restart the scenario after it ends
+  --no-voice  --no-failures  --no-aimtone  --fake (no sim, bot pilot)
+
+config: ${CFG_PATH}`);
+}
+
+async function connectSim(cfg, opt) {
+  if (opt.fake) {
+    const { FakeSim } = await import('../src/fakesim.js');
+    const sc = SCENARIOS[opt._scenario];
+    return new FakeSim({ era: sc?.era || 'ww2', signs: cfg.signs });
+  }
+  const { Sim } = await import('../src/sim.js');
+  const sim = new Sim({ host: cfg.host, port: Number(cfg.port), signs: cfg.signs });
+  try {
+    const o = await sim.connect();
+    console.log(`connected to ${o.applicationName} on ${cfg.host}:${cfg.port}`);
+  } catch (e) {
+    console.error(`cannot reach SimConnect on ${cfg.host}:${cfg.port}: ${e.message}`);
+    console.error('Is the sim running and in a flight? SimConnect.xml needs an IPv4 entry on that port.');
+    process.exit(1);
+  }
+  return sim;
+}
+
+async function main() {
+  const { pos, opt } = parseArgs(process.argv.slice(2));
+  const cmd = pos[0];
+  const cfg = loadConfig();
+  for (const k of ['skill', 'host', 'port', 'joystick']) if (opt[k]) cfg[k] = opt[k];
+  if (opt.volume) cfg.volume = Number(opt.volume);
+  if (opt.toughness) cfg.toughness = Number(opt.toughness);
+  if (opt.god) cfg.god = true;
+  if (opt.loop) cfg.loop = true;
+  if (opt['no-voice']) cfg.voice = false;
+  if (opt['no-failures']) cfg.failures = false;
+  if (opt['no-aimtone']) cfg.aimTone = false;
+
+  if (!cmd || cmd === 'help' || opt.help) return usage();
+
+  if (cmd === 'list') {
+    for (const [k, s] of Object.entries(SCENARIOS)) console.log(`${k.padEnd(13)} ${s.title.padEnd(18)} ${s.text}`);
+    return;
+  }
+
+  if (cmd === 'selftest') {
+    const { runHeadless } = await import('../tools/selftest.js');
+    for (const n of Object.keys(SCENARIOS)) {
+      const s = runHeadless(n, { seed: 1 });
+      console.log(n.padEnd(13), s.result.padEnd(11), `t=${s.time.toFixed(0)}s kills=${s.kills} hits=${s.hitsByPlayer}/${s.hitsOnPlayer} minAGL=${s.minAgl.toFixed(0)}${s.nan ? ' NaN!' : ''}`);
+    }
+    return;
+  }
+
+  if (cmd === 'sounds') {
+    const a = new Audio({ volume: cfg.volume });
+    a.start();
+    const names = Object.keys(a.sounds);
+    for (const n of names) {
+      console.log(n);
+      a.play(n);
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    console.log('aim tone / seeker / warning');
+    a.setTone('aim', { freq: 1100, gain: 0.12, pulse: 10 });
+    await new Promise((r) => setTimeout(r, 1200));
+    a.setTone('aim', { gain: 0 });
+    a.setTone('growl', { freq: 280, gain: 0.1, wobble: 0.25 });
+    await new Promise((r) => setTimeout(r, 1200));
+    a.setTone('growl', { freq: 1150, gain: 0.13, wobble: 0 });
+    await new Promise((r) => setTimeout(r, 1200));
+    a.setTone('growl', { gain: 0 });
+    a.setTone('warn', { freq: 900, warnAlt: 1.35, gain: 0.14, pulse: 8 });
+    await new Promise((r) => setTimeout(r, 1500));
+    a.setTone('warn', { gain: 0 });
+    a.say('Bandit, four o\'clock high, two miles.', { urgent: true });
+    await new Promise((r) => setTimeout(r, 2500));
+    a.stop();
+    return;
+  }
+
+  if (cmd === 'input') {
+    const inp = new Input({ ...cfg });
+    inp.on('raw', (e) => e.down && console.log(`${e.kind} ${e.n}`));
+    inp.on('down', (a) => console.log(`  -> ${a}`));
+    inp.start();
+    console.log('press joystick buttons / keys (Ctrl+C to quit)');
+    return;
+  }
+
+  if (cmd === 'calibrate') {
+    const sim = await connectSim(cfg, opt);
+    console.log('Bank right and pull the nose up: bank and pitch should both read positive.');
+    let t = 0;
+    sim.onPlayer = (s) => {
+      if (Date.now() - t < 500) return;
+      t = Date.now();
+      process.stdout.write(`\rpitch ${s.pitch.toFixed(1).padStart(6)}  bank ${s.bank.toFixed(1).padStart(6)}  hdg ${s.heading.toFixed(0).padStart(3)}  alt ${s.alt.toFixed(0)} m  gnd ${s.ground.toFixed(0)} m  v ${Math.hypot(...s.vel).toFixed(0)} m/s   `);
+    };
+    sim.startPlayerStream();
+    return;
+  }
+
+  if (cmd === 'aircraft') {
+    const sim = await connectSim(cfg, opt);
+    const g = new Game({ sim, audio: new Audio({ enabled: false }), input: new Input({}), cfg, log: () => {} });
+    g.playerTitle = await sim.playerTitle();
+    g.catalog = await sim.listAircraft();
+    const titles = [...new Set(g.catalog.map((c) => c.title))].sort();
+    for (const t of titles) {
+      const tag = Object.entries(MODEL_PATTERNS).filter(([, re]) => re.test(t)).map(([k]) => k);
+      console.log(`${tag.length ? `[${tag.join(',')}]`.padEnd(14) : ''.padEnd(14)} ${t}`);
+    }
+    console.log(`\nyour aircraft: ${g.playerTitle}`);
+    for (const k of Object.keys(MODEL_PATTERNS)) console.log(`${k}: ${g.pickModel(k).title}`);
+    sim.close();
+    return;
+  }
+
+  if (cmd === 'play') {
+    const name = pos[1];
+    if (!SCENARIOS[name]) {
+      console.error(`unknown scenario "${name ?? ''}"; try: aircombat list`);
+      process.exit(2);
+    }
+    opt._scenario = name;
+    const sim = await connectSim(cfg, opt);
+    const audio = new Audio({ volume: cfg.volume, voice: cfg.voice, enabled: !opt.mute });
+    audio.start();
+    const input = new Input(cfg);
+    input.start();
+    if (opt.fake) input.isHeld = (a) => a === 'guns' && sim.trigger;
+    const tty = process.stdout.isTTY;
+    const status = (line) => { if (tty) process.stdout.write(`\r\x1b[K${line.slice(0, process.stdout.columns - 1)}`); };
+    const log = (...a) => { if (tty) process.stdout.write('\r\x1b[K'); console.log(...a); };
+    const game = new Game({ sim, audio, input, cfg, log, status });
+    let quitting = false;
+    const quit = (code = 0) => {
+      if (quitting) return;
+      quitting = true;
+      log('cleaning up');
+      game.stop();
+      sim.cleanup?.();
+      setTimeout(() => { audio.stop(); input.stop(); sim.close(); process.exit(code); }, 300);
+    };
+    process.on('SIGINT', () => quit(0));
+    process.on('SIGTERM', () => quit(0));
+    sim.onStop = () => { log('flight ended'); quit(0); };
+    await game.init();
+    await game.start(name);
+    if (opt.fake && opt.seconds) setTimeout(() => quit(0), Number(opt.seconds) * 1000);
+    return;
+  }
+
+  usage();
+  process.exit(2);
+}
+
+main().catch((e) => {
+  console.error(e.stack || e.message);
+  process.exit(1);
+});

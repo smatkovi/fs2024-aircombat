@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { bodyAxes, eulerFromAxes, LocalFrame, D2R, len, sub, norm, angleBetween } from '../src/math.js';
+import { Aircraft, TYPES } from '../src/flight.js';
+import { World, Actor } from '../src/world.js';
+import { GUNS, MISSILES } from '../src/weapons.js';
+import { leadDirection } from '../src/ai.js';
+
+test('attitude round trip', () => {
+  for (const [psi, th, ph] of [[10, 5, 30], [200, -20, -70], [359, 60, 150], [90, 0, 0]]) {
+    const { f, u } = bodyAxes(psi * D2R, th * D2R, ph * D2R);
+    const e = eulerFromAxes(f, u);
+    assert.ok(Math.abs(e.psi / D2R - psi) < 1e-6, `psi ${e.psi / D2R}`);
+    assert.ok(Math.abs(e.theta / D2R - th) < 1e-6);
+    assert.ok(Math.abs(e.phi / D2R - ph) < 1e-6);
+  }
+  // right roll lowers the right wing
+  const { r } = bodyAxes(0, 0, 30 * D2R);
+  assert.ok(r[2] < 0);
+});
+
+test('geodesy round trip', () => {
+  const fr = new LocalFrame(47.5, 13.2);
+  const p = fr.toLocal(47.6, 13.35, 2000);
+  const g = fr.toGeo(p);
+  assert.ok(Math.abs(g.lat - 47.6) < 1e-9 && Math.abs(g.lon - 13.35) < 1e-9 && g.alt === 2000);
+  assert.ok(Math.abs(p[1] - 11120) < 30); // 0.1 deg latitude ~ 11.1 km
+});
+
+for (const name of ['ww2_fighter', 'jet_fighter', 'ww2_bomber']) {
+  test(`${name} holds level flight`, () => {
+    const v = name === 'jet_fighter' ? 220 : 120;
+    const ac = new Aircraft(TYPES[name], [0, 0, 3000], [0, v, 0]);
+    for (let i = 0; i < 60 * 30; i++) {
+      ac.steerToward([0, 1, 0], 1.5);
+      ac.throttle = name === 'jet_fighter' ? 0.7 : 1;
+      ac.step(1 / 60);
+    }
+    assert.ok(Math.abs(ac.pos[2] - 3000) < 60, `alt ${ac.pos[2]}`);
+    assert.ok(ac.speed() > 60, `speed ${ac.speed()}`);
+  });
+}
+
+test('fighter turns 90 deg in plausible time', () => {
+  const ac = new Aircraft(TYPES.ww2_fighter, [0, 0, 3000], [0, 150, 0]);
+  let t = 0;
+  while (t < 40) {
+    ac.steerToward([1, 0, 0], 3);
+    ac.step(1 / 60);
+    t += 1 / 60;
+    if (ac.vel[0] > 0.98 * ac.speed()) break;
+  }
+  assert.ok(t > 2 && t < 9, `turn time ${t}`);
+  assert.ok(Math.abs(ac.pos[2] - 3000) < 300, `alt ${ac.pos[2]}`);
+  assert.ok(ac.speed() < 150, `speed ${ac.speed()}`);
+});
+
+test('guns hit a target dead ahead when aimed with lead', () => {
+  const w = new World({ seed: 3 });
+  const p = w.add(new Actor({ name: 'p', side: 'player', type: TYPES.ww2_fighter, pos: [0, 0, 3000], vel: [0, 150, 0] }));
+  p.f = [0, 1, 0]; p.u = [0, 0, 1];
+  p.guns.push(w.newGun(GUNS.hmg6));
+  const e = new Actor({ name: 'e', side: 'enemy', type: TYPES.ww2_fighter });
+  e.fly([20, 300, 3000], [0, 140, 0]);
+  w.add(e);
+  let hits = 0;
+  for (let i = 0; i < 60; i++) {
+    const L = leadDirection(p, e, GUNS.hmg6);
+    p.f = L.dir;
+    p.guns[0].trigger = true;
+    p.prevPos = p.pos.slice();
+    p.pos = p.pos.map((x, k) => x + p.vel[k] / 60);
+    e.ac.steerToward([0, 1, 0], 1);
+    w.step(1 / 60);
+    hits += w.drain().filter((x) => x.type === 'hit').length;
+  }
+  assert.ok(hits > 10, `hits ${hits}`);
+});
+
+test('IR missile kills a non-manoeuvring target from the tail', () => {
+  const w = new World({ seed: 5 });
+  const p = w.add(new Actor({ name: 'p', side: 'player', type: TYPES.jet_fighter, pos: [0, 0, 5000], vel: [0, 250, 0] }));
+  p.f = [0, 1, 0]; p.u = [0, 0, 1]; p.missiles = 2; p.missileDef = MISSILES.ir;
+  const e = new Actor({ name: 'e', side: 'enemy', type: TYPES.jet_fighter });
+  e.fly([300, 3000, 5100], [0, 230, 0]);
+  w.add(e);
+  w.step(1 / 60);
+  assert.ok(w.launchMissile(p, e));
+  for (let i = 0; i < 60 * 25 && e.alive; i++) {
+    p.prevPos = p.pos.slice();
+    p.pos = p.pos.map((x, k) => x + p.vel[k] / 60);
+    e.ac.steerToward([0.3, 1, 0].map((x) => x / Math.hypot(0.3, 1)), 1);
+    w.step(1 / 60);
+  }
+  assert.equal(e.alive, false);
+});

@@ -1,0 +1,17 @@
+{
+  "name": "fs2024-aircombat",
+  "version": "0.1.0",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "author": "Sebastian Matkovich",
+  "license": "MIT",
+  "description": "Air combat (WW2 and jets) for Microsoft Flight Simulator 2024 on Linux via SimConnect",
+  "dependencies": {
+    "node-simconnect": "^4.2.1"
+  },
+  "type": "module",
+  "bin": {
+    "aircombat": "bin/aircombat.js"
+  }
+}

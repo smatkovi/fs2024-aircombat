@@ -1,0 +1,144 @@
+# fs2024-aircombat
+
+Air combat for Microsoft Flight Simulator 2024, WW2 and jets.  The sim has no
+weapons or damage, so this adds them from the outside: a small Node.js
+program talks to the sim over SimConnect, spawns enemy aircraft around you,
+flies them with its own flight model and combat AI, simulates guns, infrared
+missiles and flares, and turns hits on you into sim failures.  You fly your
+own aircraft as usual.
+
+It was written for MSFS 2024 running under Proton on Linux (SimConnect over
+TCP, sound through PipeWire, joystick read from `/dev/input/js0`), but the
+SimConnect part is plain TCP and should work against the sim on Windows too.
+
+## What you get
+
+* **Scenarios** (`aircombat list`)
+  * `ww2-duel` - one fighter, head-on at 3 km
+  * `ww2-bounce` - a fighter dives on you from the right rear
+  * `ww2-pair` - two fighters
+  * `ww2-bombers` - three bombers with tail/top/belly gunners and two escorts
+  * `jet-guns` - one jet, guns only
+  * `jet-fox2` - one jet at 12 km, two IR missiles each, then guns
+  * `jet-2v1` - two jets at 15 km
+* **Enemy AI**: lead pursuit into a gun solution, lag pursuit to keep energy,
+  break turns and jinks when you are behind it, beaming and flares against
+  missiles, missile shots, head-on collision avoidance, never flies into the
+  terrain.  Skill `rookie`, `veteran` or `ace`.
+* **Weapons**: ballistic bullets (muzzle velocity, drag, drop, dispersion,
+  guns zeroed at the convergence range), IR missiles with proportional
+  navigation, seeker cone/gimbal, aspect-dependent range, proximity fuse and
+  flares that can decoy them.
+* **Damage**: enemies smoke, roll off and spiral down; you lose hydraulics at
+  40 %, electrics at 70 % and the engine(s) when shot down.  Everything is
+  repaired when the scenario ends or the program quits.
+* **Sound instead of a HUD**: gunfire, hit ticks, explosions, missile launch;
+  a **gun aim tone** that beeps faster and higher as your lead solution
+  closes and turns steady when bullets would hit; the **missile seeker
+  growl** (low = target in the cone, high tone = locked); a **missile warning**
+  that speeds up as the missile closes; spoken call-outs ("Bandit, four
+  o'clock high, two miles", "Splash one", "Missile launch!") via espeak-ng.
+
+The enemy aircraft are models already installed in your sim: WW2 fighters,
+bombers and jets are picked by name (`aircombat aircraft` shows the list and
+the choice).  If nothing fitting is installed you fight copies of your own
+aircraft.  Pin models in the config with `"models"`.
+
+## Setup
+
+Needs Node.js 18+, `pw-play` (PipeWire), optionally `espeak-ng` and `xinput`.
+
+```sh
+git clone https://github.com/smatkovi/fs2024-aircombat
+cd fs2024-aircombat
+npm install
+```
+
+SimConnect must listen on TCP.  The `SimConnect.xml` MSFS 2024 creates in its
+AppData folder (under Proton:
+`<SteamLibrary>/steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/SimConnect.xml`)
+normally already contains a "Static IP4 port" entry on port 500.  If not, add:
+
+```xml
+<SimConnect.Comm>
+    <Descr>Static IP4 port</Descr>
+    <Protocol>IPv4</Protocol>
+    <Scope>local</Scope>
+    <Port>500</Port>
+    <MaxClients>64</MaxClients>
+    <MaxRecvSize>41088</MaxRecvSize>
+</SimConnect.Comm>
+```
+
+## Playing
+
+1. Start a free flight in a fighter, get airborne, climb to 2-3 km.
+2. In a terminal: `node bin/aircombat.js play ww2-duel` (or any scenario).
+3. Fight.  Ctrl+C ends it and removes the enemies.
+
+Controls (default, change them in the config):
+
+| action  | joystick button | key          |
+|---------|-----------------|--------------|
+| guns    | 0 (trigger)     | Right Ctrl   |
+| missile | 1               | Right Shift  |
+| flares  | 2               | Menu         |
+| restart | -               | Home         |
+| end     | -               | End          |
+
+The keys are read from X11 without grabbing them, so MSFS still sees them:
+pick keys and buttons that have no binding in the sim.  `aircombat input`
+prints button numbers and key codes as you press them.
+
+Options: `--skill rookie|veteran|ace`, `--god`, `--loop`, `--no-voice`,
+`--no-failures`, `--no-aimtone`, `--volume 0.5`.
+
+Other commands: `aircombat aircraft` (installed models and the enemy choice),
+`aircombat calibrate` (pitch/bank as read from the sim - bank right and pull
+up, both must read positive; if not, flip `signs` in the config),
+`aircombat sounds`, `aircombat selftest` (all scenarios headless, no sim),
+`npm test`.
+
+## Config
+
+`~/.config/aircombat/config.json`, all keys optional:
+
+```json
+{
+  "skill": "veteran",
+  "toughness": 1.5,
+  "joystick": "/dev/input/js0",
+  "bind": { "guns": { "buttons": [0], "keys": [105] } },
+  "models": { "ww2_fighter": "P-51", "ww2_bomber": "B-17", "jet_fighter": "F/A-18" },
+  "signs": { "pitch": -1, "bank": -1 }
+}
+```
+
+## How it works
+
+* `src/flight.js` - point-mass flight model steered by a lift vector, with
+  CLmax/structural g limits, induced and parasite drag, prop or jet thrust
+  with altitude lapse, transonic drag rise.
+* `src/ai.js` - the combat pilots.
+* `src/weapons.js` - guns, bullets (swept hit tests in the target frame),
+  missiles, flares.
+* `src/world.js` - actors, damage, events; no sim dependency.
+* `src/sim.js` - SimConnect via [node-simconnect](https://github.com/EvenAR/node-simconnect):
+  reads your aircraft every sim frame, spawns frozen AI aircraft
+  (`AICreateNonATCAircraft_EX1`) and sets their position and attitude every
+  frame.
+* `src/game.js` - glue, sound cues, failures.
+* `src/fakesim.js` - a stand-in sim (`play --fake`) for testing without MSFS.
+
+## Limits
+
+* No visible tracers, muzzle flashes or explosions: the sim has no API for
+  arbitrary effects, so those are sound only.  Burning enemies switch on the
+  model's smoke system if it has one.
+* Hit boxes are spheres around the aircraft.
+* Your own aircraft's damage is limited to the failures SimConnect can
+  toggle.
+
+## License
+
+MIT

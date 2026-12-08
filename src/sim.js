@@ -1,0 +1,239 @@
+// SimConnect side: player state in, enemy aircraft out.
+//
+// Enemies are ordinary AI aircraft (any model installed in the sim), frozen
+// so the sim's own AI pilot stays out of it, and moved every sim frame to
+// where our flight model says they are.
+
+import simconnect from 'node-simconnect';
+
+const {
+  open, Protocol, SimConnectDataType, SimConnectPeriod, SimConnectConstants,
+  InitPosition, RawBuffer, EventFlag, SimObjectType, TextType, DataRequestFlag,
+} = simconnect;
+
+const DEF = { PLAYER: 1, TITLE: 2, POSE: 3, GROUND: 4 };
+const REQ = { PLAYER: 1, TITLE: 2, ENUM: 3, SPAWN: 1000, GROUND: 5000 };
+const USER = SimConnectConstants.OBJECT_ID_USER;
+const PRIORITY_HIGHEST = 1;
+
+const EVENTS = [
+  'FREEZE_LATITUDE_LONGITUDE_SET', 'FREEZE_ALTITUDE_SET', 'FREEZE_ATTITUDE_SET',
+  'GEAR_UP', 'SMOKE_ON', 'SMOKE_OFF', 'ENGINE_AUTO_START',
+  'TOGGLE_ENGINE1_FAILURE', 'TOGGLE_ENGINE2_FAILURE', 'TOGGLE_ENGINE3_FAILURE', 'TOGGLE_ENGINE4_FAILURE',
+  'TOGGLE_ELECTRICAL_FAILURE', 'TOGGLE_HYDRAULIC_FAILURE', 'TOGGLE_PITOT_BLOCKAGE', 'TOGGLE_VACUUM_FAILURE',
+];
+const SYS = { PAUSE: 900, SIMSTOP: 901, SIMSTART: 902 };
+
+export class Sim {
+  constructor({ host = '127.0.0.1', port = 500, signs = { pitch: -1, bank: -1 }, log = console.log } = {}) {
+    this.host = host;
+    this.port = port;
+    this.signs = signs;
+    this.log = log;
+    this.h = null;
+    this.ev = {};
+    this.spawnWait = new Map();
+    this.groundReq = new Map();
+    this.nextSpawn = REQ.SPAWN;
+    this.sent = new Map();
+    this.paused = false;
+    this.failures = new Set();
+    this.onPlayer = () => {};
+    this.onStop = () => {};
+    this.objects = new Set();
+  }
+
+  async connect() {
+    const { recvOpen, handle } = await open('aircombat', Protocol.KittyHawk, { remote: { host: this.host, port: this.port } });
+    this.h = handle;
+    this.simName = recvOpen.applicationName;
+    const h = handle;
+
+    const P = [
+      ['PLANE LATITUDE', 'degrees'], ['PLANE LONGITUDE', 'degrees'], ['PLANE ALTITUDE', 'meters'],
+      ['PLANE PITCH DEGREES', 'degrees'], ['PLANE BANK DEGREES', 'degrees'], ['PLANE HEADING DEGREES TRUE', 'degrees'],
+      ['VELOCITY WORLD X', 'meters per second'], ['VELOCITY WORLD Y', 'meters per second'], ['VELOCITY WORLD Z', 'meters per second'],
+      ['GROUND ALTITUDE', 'meters'], ['SIM ON GROUND', 'bool'], ['NUMBER OF ENGINES', 'number'], ['SIMULATION RATE', 'number'],
+    ];
+    for (const [n, u] of P) h.addToDataDefinition(DEF.PLAYER, n, u, SimConnectDataType.FLOAT64);
+    h.addToDataDefinition(DEF.TITLE, 'TITLE', null, SimConnectDataType.STRING256);
+    for (const [n, u] of P.slice(0, 6)) h.addToDataDefinition(DEF.POSE, n, u, SimConnectDataType.FLOAT64);
+    h.addToDataDefinition(DEF.GROUND, 'GROUND ALTITUDE', 'meters', SimConnectDataType.FLOAT64);
+
+    EVENTS.forEach((name, i) => {
+      this.ev[name] = 100 + i;
+      h.mapClientEventToSimEvent(100 + i, name);
+    });
+    h.subscribeToSystemEvent(SYS.PAUSE, 'Pause');
+    h.subscribeToSystemEvent(SYS.SIMSTOP, 'SimStop');
+    h.subscribeToSystemEvent(SYS.SIMSTART, 'SimStart');
+
+    h.on('event', (e) => {
+      if (e.clientEventId === SYS.PAUSE) this.paused = e.data !== 0;
+      if (e.clientEventId === SYS.SIMSTOP) this.onStop();
+    });
+    h.on('exception', (e) => {
+      const what = this.sent.get(e.sendId) || '?';
+      this.log(`SimConnect exception ${e.exceptionName} (${what})`);
+      if (what.startsWith('spawn')) {
+        const id = Number(what.split(' ')[1]);
+        const w = this.spawnWait.get(id);
+        if (w) { this.spawnWait.delete(id); w.reject(new Error(e.exceptionName)); }
+      }
+    });
+    h.on('assignedObjectID', (r) => {
+      const w = this.spawnWait.get(r.requestID);
+      if (w) { this.spawnWait.delete(r.requestID); w.resolve(r.objectID); }
+    });
+    h.on('simObjectData', (r) => {
+      if (r.requestID === REQ.PLAYER) {
+        const d = r.data;
+        const v = Array.from({ length: P.length }, () => d.readFloat64());
+        this.onPlayer({
+          lat: v[0], lon: v[1], alt: v[2],
+          // aviation convention: pitch up +, right wing down +
+          pitch: v[3] * this.signs.pitch, bank: v[4] * this.signs.bank, heading: v[5],
+          vel: [v[6], v[8], v[7]], // world X east, Z north, Y up -> ENU
+          ground: v[9], onGround: v[10] > 0.5, engines: Math.round(v[11]) || 1, rate: v[12] || 1,
+        });
+      } else if (r.requestID === REQ.TITLE) {
+        this.titleWait?.(r.data.readString256());
+      } else if (this.groundReq.has(r.requestID)) {
+        this.groundReq.get(r.requestID)(r.data.readFloat64());
+      }
+    });
+    h.on('quit', () => { this.log('sim quit'); this.onStop(); });
+    h.on('close', () => { this.log('SimConnect connection closed'); this.onStop(); });
+    h.on('error', (e) => this.log('SimConnect error:', e.message));
+    return recvOpen;
+  }
+
+  track(sendId, what) {
+    this.sent.set(sendId, what);
+    if (this.sent.size > 500) this.sent.delete(this.sent.keys().next().value);
+  }
+
+  startPlayerStream() {
+    this.h.requestDataOnSimObject(REQ.PLAYER, DEF.PLAYER, USER, SimConnectPeriod.SIM_FRAME);
+  }
+
+  playerTitle() {
+    return new Promise((resolve) => {
+      this.titleWait = (t) => { this.titleWait = null; resolve(t); };
+      this.h.requestDataOnSimObject(REQ.TITLE, DEF.TITLE, USER, SimConnectPeriod.ONCE);
+      setTimeout(() => resolve(''), 3000);
+    });
+  }
+
+  // All aircraft (title + livery) the sim knows about (MSFS 2024).
+  listAircraft(timeout = 8000) {
+    return new Promise((resolve) => {
+      const out = [];
+      const done = () => { this.h.off('enumerateSimobjectAndLiveryList', on); resolve(out); };
+      const on = (r) => {
+        if (r.requestID !== REQ.ENUM) return;
+        for (const e of r.simobjectLiveries) out.push({ title: e.aircraftTitle, livery: e.liveryName });
+        if (r.entryNumber >= r.outOf - 1) done();
+      };
+      this.h.on('enumerateSimobjectAndLiveryList', on);
+      try {
+        this.track(this.h.enumerateSimObjectsAndLiveries(REQ.ENUM, SimObjectType.AIRCRAFT), 'enumerate');
+      } catch (e) {
+        this.log('enumerate failed:', e.message);
+        done();
+      }
+      setTimeout(done, timeout);
+    });
+  }
+
+  // Spawn an AI aircraft at lat/lon/alt (m) with heading (deg) and speed (kt).
+  async spawn({ title, livery = '', lat, lon, alt, heading, kt, tail = 'BANDIT' }) {
+    const pos = new InitPosition();
+    pos.latitude = lat;
+    pos.longitude = lon;
+    pos.altitude = alt / 0.3048;
+    pos.pitch = 0;
+    pos.bank = 0;
+    pos.heading = heading;
+    pos.onGround = false;
+    pos.airspeed = Math.round(kt);
+    const id = this.nextSpawn++;
+    const wait = new Promise((resolve, reject) => {
+      this.spawnWait.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (this.spawnWait.has(id)) { this.spawnWait.delete(id); reject(new Error('spawn timeout')); }
+      }, 10000);
+    });
+    const send = this.h.aICreateNonATCAircraftEx1(title, livery, tail, pos, id);
+    this.track(send, `spawn ${id} ${title}`);
+    const obj = await wait;
+    this.objects.add(obj);
+    // keep the sim's AI pilot out: we fly it
+    for (const e of ['FREEZE_LATITUDE_LONGITUDE_SET', 'FREEZE_ALTITUDE_SET', 'FREEZE_ATTITUDE_SET']) this.send(obj, e, 1);
+    this.send(obj, 'GEAR_UP', 0);
+    return obj;
+  }
+
+  send(obj, name, data = 0) {
+    const s = this.h.transmitClientEvent(obj, this.ev[name], data, PRIORITY_HIGHEST, EventFlag.EVENT_FLAG_GROUPID_IS_PRIORITY);
+    this.track(s, `${name} -> ${obj}`);
+  }
+
+  setPose(obj, { lat, lon, alt, pitch, bank, heading }) {
+    const b = new RawBuffer(48);
+    b.writeFloat64(lat);
+    b.writeFloat64(lon);
+    b.writeFloat64(alt);
+    b.writeFloat64(pitch * this.signs.pitch);
+    b.writeFloat64(bank * this.signs.bank);
+    b.writeFloat64(heading);
+    const s = this.h.setDataOnSimObject(DEF.POSE, obj, { buffer: b, arrayCount: 0, tagged: false });
+    this.track(s, `pose -> ${obj}`);
+  }
+
+  watchGround(obj, cb) {
+    const req = REQ.GROUND + (obj % 100000);
+    this.groundReq.set(req, cb);
+    this.h.requestDataOnSimObject(req, DEF.GROUND, obj, SimConnectPeriod.SECOND);
+  }
+
+  remove(obj) {
+    if (!this.objects.has(obj)) return;
+    this.objects.delete(obj);
+    for (const [req] of this.groundReq) if (req === REQ.GROUND + (obj % 100000)) this.groundReq.delete(req);
+    try {
+      this.h.requestDataOnSimObject(REQ.GROUND + (obj % 100000), DEF.GROUND, obj, SimConnectPeriod.NEVER);
+      this.track(this.h.aIRemoveObject(obj, 0), `remove ${obj}`);
+    } catch { /* connection gone */ }
+  }
+
+  // Player failures are toggles in the sim; remember which ones we set so
+  // they can be repaired again.
+  setFailure(name, on) {
+    if (on === this.failures.has(name)) return;
+    this.send(USER, name, 0);
+    if (on) this.failures.add(name); else this.failures.delete(name);
+  }
+
+  smoke(obj, on) { this.send(obj, on ? 'SMOKE_ON' : 'SMOKE_OFF', 0); }
+
+  repairAll() {
+    for (const f of [...this.failures]) this.setFailure(f, false);
+    try { this.smoke(USER, false); } catch { /* ignore */ }
+  }
+
+  text(msg, seconds = 4) {
+    try {
+      this.track(this.h.text(TextType.PRINT_WHITE, seconds, 0, msg), 'text');
+    } catch { /* not supported */ }
+  }
+
+  cleanup() {
+    for (const o of [...this.objects]) this.remove(o);
+    this.repairAll();
+  }
+
+  close() {
+    try { this.h?.close(); } catch { /* ignore */ }
+  }
+}

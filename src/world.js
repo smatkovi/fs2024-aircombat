@@ -1,0 +1,199 @@
+// The fight itself: actors, projectiles, damage and the event stream the
+// game layer turns into sounds, sim failures and messages.  Nothing here
+// knows about SimConnect, so the whole fight runs headless in tests.
+
+import { add, sub, scale, norm, len, madd, rng, cross } from './math.js';
+import { Aircraft } from './flight.js';
+import { Gun, MISSILES, Missile, irLock, stepBullets, stepMissiles, stepFlares, dropFlares } from './weapons.js';
+
+let nextId = 1;
+
+export class Actor {
+  constructor(opts) {
+    this.id = nextId++;
+    this.name = opts.name;
+    this.side = opts.side; // 'player' | 'enemy'
+    this.role = opts.role || 'fighter'; // 'fighter' | 'bomber'
+    this.type = opts.type; // flight.TYPES entry
+    this.radius = opts.radius ?? this.type.radius;
+    this.maxHp = opts.hp ?? this.type.hp;
+    this.hp = this.maxHp;
+    this.alive = true;
+    this.falling = false;
+    this.gone = false;
+    this.guns = [];
+    this.turrets = [];
+    this.missiles = 0;
+    this.missileDef = MISSILES.ir;
+    this.flares = 0;
+    this.ai = null;
+    this.ac = null;
+    this.pos = (opts.pos || [0, 0, 0]).slice();
+    this.prevPos = this.pos.slice();
+    this.vel = (opts.vel || [0, 0, 0]).slice();
+    this.f = [0, 1, 0];
+    this.u = [0, 0, 1];
+    this.att = { psi: 0, theta: 0, phi: 0 };
+    this.groundAlt = 0;
+    this.handle = null; // sim object (sim.js)
+  }
+
+  // Make this a computer-flown aircraft.
+  fly(pos, vel) {
+    this.ac = new Aircraft(this.type, pos, vel);
+    this.syncFromModel();
+    this.prevPos = this.pos.slice();
+  }
+
+  syncFromModel() {
+    const ac = this.ac;
+    this.pos = ac.pos.slice();
+    this.vel = ac.vel.slice();
+    const att = ac.attitude();
+    this.f = att.f;
+    this.u = att.u;
+    this.att = att;
+  }
+
+  damageFrac() { return 1 - this.hp / this.maxHp; }
+}
+
+export class World {
+  constructor({ seed = 7, hitFrac = 0.55 } = {}) {
+    this.rand = rng(seed);
+    this.hitFrac = hitFrac;
+    this.actors = [];
+    this.bullets = [];
+    this.missiles = [];
+    this.flares = [];
+    this.events = [];
+    this.time = 0;
+    this.player = null;
+    this.invulnerable = false;
+  }
+
+  add(actor) {
+    this.actors.push(actor);
+    if (actor.side === 'player') this.player = actor;
+    return actor;
+  }
+
+  emit(e) { e.time = this.time; this.events.push(e); }
+
+  drain() {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  enemies() { return this.actors.filter((a) => a.side === 'enemy'); }
+  liveEnemies() { return this.actors.filter((a) => a.side === 'enemy' && a.alive); }
+
+  groundBelow(p) {
+    // terrain under a point: use the nearest actor's terrain sample
+    let best = null, bd = Infinity;
+    for (const a of this.actors) {
+      const d = (a.pos[0] - p[0]) ** 2 + (a.pos[1] - p[1]) ** 2;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best ? best.groundAlt : 0;
+  }
+
+  newGun(def) { return new Gun(def, this.rand); }
+
+  damage(victim, dmg, by, how) {
+    if (!victim.alive) return;
+    if (victim.side === 'player' && this.invulnerable) dmg = 0;
+    victim.hp -= dmg;
+    this.emit({ type: 'hit', victim, by, dmg, how });
+    if (victim.hp <= 0) {
+      victim.hp = 0;
+      victim.alive = false;
+      victim.falling = true;
+      if (victim.ac) {
+        victim.ac.throttle = 0;
+        victim.ac.cmdN = 0.2;
+      }
+      for (const g of victim.guns) g.trigger = false;
+      this.emit({ type: 'kill', victim, by, how });
+    }
+  }
+
+  launchMissile(shooter, target) {
+    if (shooter.missiles <= 0 || !irLock(shooter, target, shooter.missileDef)) return null;
+    shooter.missiles--;
+    const m = new Missile(shooter.missileDef, shooter, target);
+    this.missiles.push(m);
+    this.emit({ type: 'launch', shooter, target, missile: m });
+    return m;
+  }
+
+  dropFlares(actor, n) { return dropFlares(this, actor, n); }
+
+  // Advance the fight.  The player actor's state must already be current.
+  step(dt) {
+    this.time += dt;
+    for (const a of this.actors) {
+      if (a.gone) continue;
+      if (a.ac) {
+        a.prevPos = a.pos.slice();
+        if (a.alive && a.ai) a.ai.update(dt, this);
+        if (a.falling) this.fall(a, dt);
+        a.ac.step(dt);
+        a.syncFromModel();
+        if (a.pos[2] < a.groundAlt + 2) {
+          if (a.alive) {
+            a.alive = false;
+            this.emit({ type: 'kill', victim: a, by: null, how: 'ground' });
+          }
+          a.gone = true;
+          a.falling = false;
+          this.emit({ type: 'crash', victim: a });
+        }
+      }
+      for (const g of a.guns) {
+        const n = g.update(dt, a, this);
+        if (n && a.side === 'player') this.emit({ type: 'shots', n });
+      }
+      for (const t of a.turrets) {
+        if (t.gun.trigger) t.gun.update(dt, a, this, t.aim);
+      }
+    }
+    stepBullets(this, dt);
+    stepMissiles(this, dt);
+    stepFlares(this, dt);
+    this.checkCollisions();
+  }
+
+  // A burning aircraft rolls off and spirals down.
+  fall(a, dt) {
+    const ac = a.ac;
+    ac.throttle = 0;
+    ac.cmdLift = norm(add(cross(ac.vel, [0, 0, 1]), [0, 0, -0.3]));
+    ac.cmdN = 0.6;
+    if (!a.smoking) {
+      a.smoking = true;
+      this.emit({ type: 'falling', victim: a });
+    }
+  }
+
+  checkCollisions() {
+    const p = this.player;
+    if (!p || !p.alive) return;
+    for (const a of this.actors) {
+      if (a === p || a.gone) continue;
+      const r0 = sub(p.prevPos, a.prevPos), r1 = sub(p.pos, a.pos);
+      // closest approach during this step
+      const d = sub(r1, r0);
+      const dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+      let t = dd > 1e-9 ? -(r0[0] * d[0] + r0[1] * d[1] + r0[2] * d[2]) / dd : 0;
+      t = Math.max(0, Math.min(1, t));
+      const miss = len(madd(r0, d, t));
+      if (miss < (p.radius + a.radius) * 0.6) {
+        this.emit({ type: 'collision', other: a });
+        this.damage(a, 1e6, p, 'collision');
+        this.damage(p, 1e6, a, 'collision');
+      }
+    }
+  }
+}
