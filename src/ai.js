@@ -88,6 +88,15 @@ export class FighterAI {
   update(dt, world) {
     const me = this.me, ac = me.ac, s = this.skill;
     this.retarget -= dt;
+    // still unaware of the player: cruise straight on
+    if (this.calm > 0 && me.hp >= me.maxHp) {
+      this.calm -= dt;
+      ac.steerToward(norm([ac.vel[0], ac.vel[1], 0]), 1, 2);
+      ac.throttle = me.type.engine === 'jet' ? 0.8 : 0.85;
+      if (me.guns[0]) me.guns[0].trigger = false;
+      return;
+    }
+    this.calm = 0;
     const tgt = this.pickTarget(world);
     const gun = me.guns[0];
     this.modeTime += dt;

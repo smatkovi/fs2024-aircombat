@@ -14,12 +14,15 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
 ## What you get
 
 * **Scenarios** (`aircombat list`)
+  * `ww2-chase` - one fighter 600 m ahead, same direction, unaware of you
+    for a few seconds: the easy start
   * `ww2-duel` - one fighter, head-on at 3 km
   * `ww2-bounce` - a fighter dives on you from the right rear
   * `ww2-pair` - two fighters
   * `ww2-bombers` - three bombers with tail/top/belly gunners and two escorts
   * `ww2-3v3` - you and two wingmen against three fighters
   * `ww2-escort` - you and three wingmen against three bombers and three escorts
+  * `jet-chase` - one jet 900 m ahead, same direction, guns only
   * `jet-guns` - one jet, guns only
   * `jet-fox2` - one jet at 12 km, two IR missiles each, then guns
   * `jet-3v3` - you and two wingmen against three jets
@@ -99,7 +102,13 @@ Options: `--skill rookie|veteran|ace` (default rookie), `--wingmen N`,
 `--enemies N`, `--god`, `--loop`, `--no-voice`,
 `--no-failures`, `--no-aimtone`, `--volume 0.5`.
 
-Other commands: `aircombat aircraft` (installed models and the enemy choice),
+Spotting a fighter a few hundred metres away is hard in the sim; turn on
+the aircraft labels in the sim's assistance options and listen to the clock
+call-outs.
+
+Other commands: `aircombat vistest` (inserts test aircraft in five
+different ways in front of you; all of them render in MSFS 2024 as of
+December 2026), `aircombat aircraft` (installed models and the enemy choice),
 `aircombat calibrate` (pitch/bank as read from the sim - bank right and pull
 up, both must read positive; if not, flip `signs` in the config),
 `aircombat sounds`, `node tools/objects.js` (every aircraft within 50 km

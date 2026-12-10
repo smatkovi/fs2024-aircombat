@@ -10,6 +10,11 @@ import { FighterAI, BomberAI } from './ai.js';
 // bearing: degrees off the player's nose (clockwise), dist m, dalt m,
 // hdg: enemy heading relative to the player's heading (deg), kt: speed
 export const SCENARIOS = {
+  'ww2-chase': {
+    era: 'ww2', title: 'Tail chase',
+    text: 'A fighter 600 m ahead, same direction. He sees you after a few seconds.',
+    enemies: [{ role: 'fighter', bearing: 0, dist: 600, dalt: 20, hdg: 0, kt: null, calm: 6 }],
+  },
   'ww2-duel': {
     era: 'ww2', title: 'Head-on duel',
     text: 'One fighter, head-on, 3 km. Fight\'s on at the merge.',
@@ -63,6 +68,12 @@ export const SCENARIOS = {
       { role: 'fighter', bearing: 10, dist: 6500, dalt: 1100, hdg: 90, kt: 240 },
     ],
     goal: 'bombers',
+  },
+  'jet-chase': {
+    era: 'jet', title: 'Tail chase',
+    text: 'A jet 900 m ahead, same direction. Guns only. He sees you after a few seconds.',
+    missiles: false,
+    enemies: [{ role: 'fighter', bearing: 0, dist: 900, dalt: 30, hdg: 0, kt: null, calm: 6 }],
   },
   'jet-guns': {
     era: 'jet', title: 'Guns only',
@@ -147,9 +158,11 @@ function spawnOne(world, scenario, player, e, side, idx, opts) {
   const h = psi + (e.hdg || 0) * D2R;
   let vel;
   if (e.kt == null) {
-    // formation: same velocity as the player (but not slower than ~120 kt)
+    // formation: same velocity as the player (but not slower than ~120 kt);
+    // an enemy in front flies 10 % slower so you close in
     const ps = len(player.vel);
-    vel = ps > 60 ? player.vel.slice() : [Math.sin(h) * 62, Math.cos(h) * 62, 0];
+    const k = side === 'enemy' ? 0.9 : 1;
+    vel = ps > 60 ? scale([Math.sin(h) * ps, Math.cos(h) * ps, player.vel[2]], k) : [Math.sin(h) * 62, Math.cos(h) * 62, 0];
   } else {
     const v = e.kt * 0.514444;
     vel = [Math.sin(h) * v, Math.cos(h) * v, 0];
@@ -178,6 +191,7 @@ function spawnOne(world, scenario, player, e, side, idx, opts) {
     a.missiles = scenario.missiles === false ? 0 : era.missiles;
     a.flares = era.flares;
     a.ai = new FighterAI(a, skill, world.rand);
+    a.ai.calm = e.calm || 0;
   }
   world.add(a);
   return a;
