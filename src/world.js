@@ -12,7 +12,8 @@ export class Actor {
   constructor(opts) {
     this.id = nextId++;
     this.name = opts.name;
-    this.side = opts.side; // 'player' | 'enemy'
+    this.side = opts.side; // 'player' | 'friend' | 'enemy'
+    this.team = opts.team || (this.side === 'enemy' ? 'red' : 'blue');
     this.role = opts.role || 'fighter'; // 'fighter' | 'bomber'
     this.type = opts.type; // flight.TYPES entry
     this.radius = opts.radius ?? this.type.radius;
@@ -87,6 +88,8 @@ export class World {
   }
 
   enemies() { return this.actors.filter((a) => a.side === 'enemy'); }
+  friends() { return this.actors.filter((a) => a.side === 'friend'); }
+  hostilesOf(me) { return this.actors.filter((a) => a.alive && a.team !== me.team); }
   liveEnemies() { return this.actors.filter((a) => a.side === 'enemy' && a.alive); }
 
   groundBelow(p) {

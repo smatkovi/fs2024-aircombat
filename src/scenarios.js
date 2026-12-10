@@ -1,7 +1,7 @@
 // Engagements.  Enemies spawn relative to the player's position and heading,
 // so a scenario can start anywhere the player happens to be flying.
 
-import { D2R, add, scale, norm, rotate, madd, cross } from './math.js';
+import { D2R, add, scale, norm, rotate, madd, cross, len } from './math.js';
 import { TYPES } from './flight.js';
 import { GUNS, MISSILES } from './weapons.js';
 import { Actor } from './world.js';
@@ -40,6 +40,30 @@ export const SCENARIOS = {
     ],
     goal: 'bombers',
   },
+  'ww2-3v3': {
+    era: 'ww2', title: 'Three against three',
+    text: 'You and two wingmen against three fighters, 5 km ahead.',
+    friends: 2,
+    enemies: [
+      { role: 'fighter', bearing: 0, dist: 5000, dalt: 300, hdg: 180, kt: 260 },
+      { role: 'fighter', bearing: -6, dist: 5300, dalt: 250, hdg: 180, kt: 260 },
+      { role: 'fighter', bearing: 6, dist: 5300, dalt: 350, hdg: 180, kt: 260, skill: 'rookie' },
+    ],
+  },
+  'ww2-escort': {
+    era: 'ww2', title: 'Escort fight',
+    text: 'You and three wingmen against three bombers and three escorts.',
+    friends: 3,
+    enemies: [
+      { role: 'bomber', bearing: 0, dist: 6000, dalt: 400, hdg: 90, kt: 190 },
+      { role: 'bomber', bearing: -3, dist: 6150, dalt: 370, hdg: 90, kt: 190 },
+      { role: 'bomber', bearing: 3, dist: 6150, dalt: 430, hdg: 90, kt: 190 },
+      { role: 'fighter', bearing: -10, dist: 6500, dalt: 1100, hdg: 90, kt: 240 },
+      { role: 'fighter', bearing: 0, dist: 6600, dalt: 1200, hdg: 90, kt: 240, skill: 'rookie' },
+      { role: 'fighter', bearing: 10, dist: 6500, dalt: 1100, hdg: 90, kt: 240 },
+    ],
+    goal: 'bombers',
+  },
   'jet-guns': {
     era: 'jet', title: 'Guns only',
     text: 'One jet, head-on, 4 km. Guns only.',
@@ -50,6 +74,16 @@ export const SCENARIOS = {
     era: 'jet', title: 'Heat seekers',
     text: 'One jet, head-on, 12 km. Two infrared missiles each, then guns.',
     enemies: [{ role: 'fighter', bearing: 0, dist: 12000, dalt: 300, hdg: 180, kt: 420 }],
+  },
+  'jet-3v3': {
+    era: 'jet', title: 'Three against three',
+    text: 'You and two wingmen against three jets, 15 km ahead.',
+    friends: 2,
+    enemies: [
+      { role: 'fighter', bearing: 0, dist: 15000, dalt: 300, hdg: 180, kt: 420 },
+      { role: 'fighter', bearing: -10, dist: 15500, dalt: 600, hdg: 180, kt: 420 },
+      { role: 'fighter', bearing: 10, dist: 15500, dalt: 0, hdg: 180, kt: 420, skill: 'rookie' },
+    ],
   },
   'jet-2v1': {
     era: 'jet', title: 'Two against one',
@@ -79,48 +113,91 @@ export function makePlayer(world, scenario, overrides = {}) {
   return p;
 }
 
-// Spawn the enemies around the player.  player must have pos/vel/att set.
-export function makeEnemies(world, scenario, player, opts = {}) {
+// Wingmen formation slots relative to the player: left, right, left-wide,
+// right-wide, all slightly behind.
+const SLOTS = [
+  { bearing: -125, dist: 120, dalt: 0 },
+  { bearing: 125, dist: 120, dalt: 0 },
+  { bearing: -140, dist: 260, dalt: 20 },
+  { bearing: 140, dist: 260, dalt: 20 },
+  { bearing: 180, dist: 200, dalt: 40 },
+];
+
+// Scale a scenario: n extra enemy fighters next to the first enemy fighter.
+function extraEnemies(scenario, n) {
+  const base = scenario.enemies.find((e) => e.role === 'fighter') || scenario.enemies[0];
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const sgn = k % 2 ? 1 : -1;
+    const step = Math.floor(k / 2) + 1;
+    out.push({ ...base, role: 'fighter', bearing: base.bearing + sgn * 7 * step, dist: base.dist + 250 * step, dalt: base.dalt + 80 * step * sgn, skill: undefined });
+  }
+  return out;
+}
+
+function spawnOne(world, scenario, player, e, side, idx, opts) {
   const era = ERA[scenario.era];
   const psi = player.att.psi;
-  const out = [];
-  let i = 0;
-  for (const e of scenario.enemies) {
-    i++;
-    const b = (psi + e.bearing * D2R);
-    const pos = [
-      player.pos[0] + Math.sin(b) * e.dist,
-      player.pos[1] + Math.cos(b) * e.dist,
-      Math.max(player.pos[2] + e.dalt, player.groundAlt + 600),
-    ];
-    const h = psi + e.hdg * D2R;
+  const b = psi + e.bearing * D2R;
+  const pos = [
+    player.pos[0] + Math.sin(b) * e.dist,
+    player.pos[1] + Math.cos(b) * e.dist,
+    Math.max(player.pos[2] + e.dalt, player.groundAlt + (side === 'friend' ? 150 : 600)),
+  ];
+  const h = psi + (e.hdg || 0) * D2R;
+  let vel;
+  if (e.kt == null) {
+    // formation: same velocity as the player (but not slower than ~120 kt)
+    const ps = len(player.vel);
+    vel = ps > 60 ? player.vel.slice() : [Math.sin(h) * 62, Math.cos(h) * 62, 0];
+  } else {
     const v = e.kt * 0.514444;
-    const vel = [Math.sin(h) * v, Math.cos(h) * v, 0];
-    const type = e.role === 'bomber' ? era.bomber : era.fighter;
-    const a = new Actor({ name: `${e.role} ${i}`, side: 'enemy', role: e.role, type });
-    a.groundAlt = player.groundAlt;
-    a.fly(pos, vel);
-    const skill = e.skill || opts.skill || 'veteran';
-    if (e.role === 'bomber') {
-      // tail, top and belly gunners
-      const sectors = [
-        { fn: (m) => scale(m.f, -1), arc: 70 * D2R },
-        { fn: (m) => m.u, arc: 80 * D2R },
-        { fn: (m) => scale(m.u, -1), arc: 70 * D2R },
-      ];
-      for (const s of sectors) {
-        const gun = world.newGun(GUNS.turret);
-        a.turrets.push({ gun, sectorFn: s.fn, sector: s.fn(a), arc: s.arc, aim: a.f });
-      }
-      a.ai = new BomberAI(a, skill, world.rand);
-    } else {
-      a.guns.push(world.newGun(opts.enemyGun || era.enemyGun));
-      a.missiles = scenario.missiles === false ? 0 : era.missiles;
-      a.flares = era.flares;
-      a.ai = new FighterAI(a, skill, world.rand);
+    vel = [Math.sin(h) * v, Math.cos(h) * v, 0];
+  }
+  const type = e.role === 'bomber' ? era.bomber : era.fighter;
+  const name = side === 'friend' ? `wingman ${idx}` : `${e.role} ${idx}`;
+  const a = new Actor({ name, side, role: e.role, type });
+  a.groundAlt = player.groundAlt;
+  a.fly(pos, vel);
+  const skill = e.skill || opts.skill || 'veteran';
+  if (e.role === 'bomber') {
+    // tail, top and belly gunners
+    const sectors = [
+      { fn: (m) => scale(m.f, -1), arc: 70 * D2R },
+      { fn: (m) => m.u, arc: 80 * D2R },
+      { fn: (m) => scale(m.u, -1), arc: 70 * D2R },
+    ];
+    for (const sct of sectors) {
+      const gun = world.newGun(GUNS.turret);
+      a.turrets.push({ gun, sectorFn: sct.fn, sector: sct.fn(a), arc: sct.arc, aim: a.f });
     }
-    world.add(a);
-    out.push(a);
+    a.ai = new BomberAI(a, skill, world.rand);
+  } else {
+    const gun = side === 'friend' ? (opts.friendGun || era.playerGun) : (opts.enemyGun || era.enemyGun);
+    a.guns.push(world.newGun(gun));
+    a.missiles = scenario.missiles === false ? 0 : era.missiles;
+    a.flares = era.flares;
+    a.ai = new FighterAI(a, skill, world.rand);
+  }
+  world.add(a);
+  return a;
+}
+
+// Spawn enemies and wingmen around the player.  player must have
+// pos/vel/att set.  opts: { skill, enemyGun, friendGun, wingmen, extra }
+export function makeEnemies(world, scenario, player, opts = {}) {
+  const out = [];
+  const list = [...scenario.enemies, ...extraEnemies(scenario, opts.extra || 0)];
+  list.forEach((e, i) => out.push(spawnOne(world, scenario, player, e, 'enemy', i + 1, opts)));
+  return out;
+}
+
+export function makeFriends(world, scenario, player, opts = {}) {
+  const n = Math.min(SLOTS.length, opts.wingmen ?? scenario.friends ?? 0);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const e = { role: 'fighter', ...SLOTS[i], hdg: 0, kt: null, skill: opts.friendSkill || 'veteran' };
+    out.push(spawnOne(world, scenario, player, e, 'friend', i + 1, opts));
   }
   return out;
 }

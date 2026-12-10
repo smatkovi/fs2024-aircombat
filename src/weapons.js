@@ -94,7 +94,7 @@ export function stepBullets(world, dt) {
     b.t += dt;
     let hit = false;
     for (const a of world.actors) {
-      if (!a.alive || a.side === b.owner.side || a === b.owner) continue;
+      if (!a.alive || a.team === b.owner.team) continue;
       // relative motion: target moved from prevPos to pos during the step
       const r0 = sub(p0, a.prevPos), r1 = sub(b.pos, a.pos);
       const { d } = segmentPointDistance(r0, r1, [0, 0, 0]);

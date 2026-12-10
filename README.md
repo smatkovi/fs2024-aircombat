@@ -18,9 +18,16 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
   * `ww2-bounce` - a fighter dives on you from the right rear
   * `ww2-pair` - two fighters
   * `ww2-bombers` - three bombers with tail/top/belly gunners and two escorts
+  * `ww2-3v3` - you and two wingmen against three fighters
+  * `ww2-escort` - you and three wingmen against three bombers and three escorts
   * `jet-guns` - one jet, guns only
   * `jet-fox2` - one jet at 12 km, two IR missiles each, then guns
+  * `jet-3v3` - you and two wingmen against three jets
   * `jet-2v1` - two jets at 15 km
+
+  Any scenario takes `--wingmen N` (0-5 computer wingmen on your side, flying
+  your type in other liveries) and `--enemies N` (extra enemy fighters), e.g.
+  `aircombat play ww2-duel --wingmen 2 --enemies 2` for 3 against 3.
 * **Enemy AI**: lead pursuit into a gun solution, lag pursuit to keep energy,
   break turns and jinks when you are behind it, beaming and flares against
   missiles, missile shots, head-on collision avoidance, never flies into the
@@ -29,8 +36,10 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
   guns zeroed at the convergence range), IR missiles with proportional
   navigation, seeker cone/gimbal, aspect-dependent range, proximity fuse and
   flares that can decoy them.
-* **Damage**: enemies smoke, roll off and spiral down; you lose hydraulics at
-  40 %, electrics at 70 % and the engine(s) when shot down.  Everything is
+* **Damage**: enemies smoke, roll off and spiral down; you take 2.5 times
+  the hits an enemy fighter takes (`toughness`), lose hydraulics at 50 %,
+  electrics at 80 % and the engine(s) when shot down, with "You're hit" /
+  "Heavy damage" call-outs.  Everything is
   repaired when the scenario ends or the program quits.
 * **Sound instead of a HUD**: gunfire, hit ticks, explosions, missile launch;
   a **gun aim tone** that beeps faster and higher as your lead solution
@@ -83,13 +92,18 @@ The keys are read from X11 without grabbing them, so MSFS still sees them:
 pick keys and buttons that have no binding in the sim.  `aircombat input`
 prints button numbers and key codes as you press them.
 
-Options: `--skill rookie|veteran|ace`, `--god`, `--loop`, `--no-voice`,
+Every recognised control is echoed in the terminal (`[guns]`), and joystick
+buttons without a binding are reported, so a wrong button shows up at once.
+
+Options: `--skill rookie|veteran|ace` (default rookie), `--wingmen N`,
+`--enemies N`, `--god`, `--loop`, `--no-voice`,
 `--no-failures`, `--no-aimtone`, `--volume 0.5`.
 
 Other commands: `aircombat aircraft` (installed models and the enemy choice),
 `aircombat calibrate` (pitch/bank as read from the sim - bank right and pull
 up, both must read positive; if not, flip `signs` in the config),
-`aircombat sounds`, `aircombat selftest` (all scenarios headless, no sim),
+`aircombat sounds`, `node tools/objects.js` (every aircraft within 50 km
+with position), `aircombat selftest` (all scenarios headless, no sim),
 `npm test`.
 
 ## Config

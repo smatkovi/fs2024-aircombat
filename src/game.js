@@ -4,7 +4,7 @@ import {
   D2R, R2D, LocalFrame, bodyAxes, sub, len, angleBetween, madd, norm, dot, cross,
 } from './math.js';
 import { World } from './world.js';
-import { SCENARIOS, makePlayer, makeEnemies, won } from './scenarios.js';
+import { SCENARIOS, makePlayer, makeEnemies, makeFriends, won } from './scenarios.js';
 import { leadDirection } from './ai.js';
 import { irLock, GUNS } from './weapons.js';
 
@@ -40,6 +40,9 @@ function clockOf(player, target) {
   const hl = elev > 15 ? ' high' : elev < -15 ? ' low' : '';
   return { clock, hl, dist: len(rel) };
 }
+
+// radio call sign of a wingman: you are "one", wingman 1 is "two", ...
+const callsign = (a) => NUM[Number(a.name.split(' ')[1]) + 1] || 'wingman';
 
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
@@ -85,6 +88,17 @@ export class Game {
     if (this.scenario?.era === 'jet') return 'jet_fighter';
     const side = this.isAxis() ? 'allied' : 'axis';
     return `${side}_${role}`;
+  }
+
+  // wingmen fly your type, in another livery if there is one
+  friendModel() {
+    const cat = this.catalog || [];
+    const base = this.playerTitle.replace(/\s*['"].*$/, '').trim();
+    const same = cat.filter((c) => c.title !== this.playerTitle && base && c.title.startsWith(base));
+    if (same.length) return same[Math.floor(Math.random() * same.length)];
+    if (this.scenario?.era === 'jet') return this.pickModel('jet_fighter');
+    const own = cat.find((c) => c.title === this.playerTitle);
+    return { title: this.playerTitle, livery: own ? own.livery : '' };
   }
 
   pickModel(key) {
@@ -148,16 +162,18 @@ export class Game {
     this.updatePlayer(s);
     p.prevPos = p.pos.slice();
     const enemyGun = ww2 ? (this.isAxis() ? GUNS.hmg6 : GUNS.mixed4) : undefined;
-    const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill, enemyGun });
+    const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill, enemyGun, extra: this.cfg.extraEnemies || 0 });
+    const friends = makeFriends(w, sc, p, { wingmen: this.cfg.wingmen, friendGun: pg || undefined, friendSkill: this.cfg.wingmanSkill });
     this.phase = 'spawning';
     this.kills = 0;
-    let i = 0;
-    for (const a of enemies) {
-      const key = this.enemyModelKey(a.role);
-      const model = this.pickModel(key);
+    this.damageStep = 0;
+    let i = 0, j = 0;
+    for (const a of [...friends, ...enemies]) {
+      const friend = a.side === 'friend';
+      const model = friend ? this.friendModel() : this.pickModel(this.enemyModelKey(a.role));
       const g = this.frame.toGeo(a.pos);
       try {
-        a.handle = await this.sim.spawn({ title: model.title, livery: model.livery, lat: g.lat, lon: g.lon, alt: g.alt, heading: a.att.psi * R2D, kt: len(a.vel) / 0.514444, tail: `BANDIT${++i}` });
+        a.handle = await this.sim.spawn({ title: model.title, livery: model.livery, lat: g.lat, lon: g.lon, alt: g.alt, heading: a.att.psi * R2D, kt: len(a.vel) / 0.514444, tail: friend ? `WING${++j}` : `BANDIT${++i}` });
         this.sim.watchGround(a.handle, (gnd) => { a.groundAlt = gnd; });
         this.log(`${a.name}: ${model.title}${model.livery ? ` [${model.livery}]` : ''} (object ${a.handle})`);
       } catch (e) {
@@ -277,6 +293,12 @@ export class Game {
           if (e.victim === p) {
             A.play('clank', 0.9);
             this.applyDamage();
+            const step = Math.floor(p.damageFrac() * 4); // 25 % steps
+            if (step > this.damageStep && p.alive) {
+              this.damageStep = step;
+              this.log(`!!! you're hit: ${Math.round(p.damageFrac() * 100)} % damage`);
+              A.say(step >= 3 ? 'Heavy damage!' : "You're hit!", { urgent: true });
+            }
           } else if (e.by === p && this.tickBudget-- > 0) A.play('tick', 0.8);
           break;
         case 'kill':
@@ -286,12 +308,17 @@ export class Game {
             A.say('You have been shot down.', { urgent: true });
             this.sim.text('You have been shot down.', 8);
             this.applyDamage(true);
+          } else if (e.victim.side === 'friend') {
+            A.say(`${callsign(e.victim)} is down!`, { urgent: true });
+            this.log(`*** ${e.victim.name} down`);
           } else {
             const dist = len(sub(e.victim.pos, p.pos));
             A.play(dist < 2500 ? 'boom' : 'farBoom', dist < 2500 ? 0.8 : 0.6);
             if (e.by === p || e.how === 'ground') {
               this.kills++;
               A.say(e.how === 'ground' ? 'Bandit crashed.' : `Splash ${NUM[this.kills] || ''}.`, { urgent: true });
+            } else if (e.by?.side === 'friend') {
+              A.say(`Good kill, ${callsign(e.by)}.`, { urgent: true });
             }
             this.log(`*** ${e.victim.name} down (${e.how}${e.by === p ? ', your kill' : ''})`);
           }
@@ -323,8 +350,8 @@ export class Game {
     if (!this.cfg.failures) return;
     const p = this.player, s = this.sim;
     const d = p.damageFrac();
-    if (d >= 0.4) s.setFailure('TOGGLE_HYDRAULIC_FAILURE', true);
-    if (d >= 0.7) s.setFailure('TOGGLE_ELECTRICAL_FAILURE', true);
+    if (d >= 0.5) s.setFailure('TOGGLE_HYDRAULIC_FAILURE', true);
+    if (d >= 0.8) s.setFailure('TOGGLE_ELECTRICAL_FAILURE', true);
     if (dead || !p.alive) {
       const n = Math.min(4, this.last?.engines || 1);
       for (let i = 1; i <= n; i++) s.setFailure(`TOGGLE_ENGINE${i}_FAILURE`, true);
@@ -399,6 +426,8 @@ export class Game {
       this.statusT = 0.5;
       const parts = [`HP ${Math.round((p.hp / p.maxHp) * 100)}%`, `ammo ${gun ? gun.ammo : 0}`];
       if (p.missiles || this.scenario.era === 'jet') parts.push(`msl ${p.missiles}`, `flr ${p.flares}`);
+      const wing = w.friends();
+      if (wing.length) parts.push(`wing ${wing.filter((a) => a.alive).length}/${wing.length}`);
       for (const e of live) {
         const { clock, hl, dist } = clockOf(p, e);
         parts.push(`${e.name}: ${clock}h${hl} ${(dist / 1000).toFixed(1)}km ${Math.round((e.hp / e.maxHp) * 100)}%`);

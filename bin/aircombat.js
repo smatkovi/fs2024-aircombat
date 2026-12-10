@@ -13,8 +13,8 @@ import { Game, MODEL_PATTERNS } from '../src/game.js';
 const DEFAULTS = {
   host: '127.0.0.1',
   port: 500,
-  skill: 'veteran', // rookie | veteran | ace
-  toughness: 1.5, // player hit points relative to the enemy's
+  skill: 'rookie', // rookie | veteran | ace
+  toughness: 2.5, // player hit points relative to the enemy's
   hitFrac: 0.55,
   failures: true, // damage -> sim failures (hydraulics, electrics, engines)
   god: false,
@@ -35,6 +35,9 @@ const DEFAULTS = {
     restart: { buttons: [], keys: [110] },
     end: { buttons: [], keys: [115] },
   },
+  wingmen: undefined, // number of wingmen (default: what the scenario says)
+  extraEnemies: 0,
+  wingmanSkill: 'veteran',
   models: {}, // e.g. { "ww2_fighter": "P-51D", "jet_fighter": "F/A-18E" }
 };
 
@@ -53,7 +56,7 @@ function parseArgs(argv) {
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) opt[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness'].includes(k)) opt[k] = argv[++i];
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies'].includes(k)) opt[k] = argv[++i];
       else opt[k] = true;
     } else pos.push(a);
   }
@@ -74,6 +77,8 @@ commands:
 
 options for play:
   --skill rookie|veteran|ace   enemy skill (default ${DEFAULTS.skill})
+  --wingmen N                  N wingmen on your side (0-5, overrides the scenario)
+  --enemies N                  N extra enemy fighters
   --god                        you can't be hurt
   --loop                       restart the scenario after it ends
   --no-voice  --no-failures  --no-aimtone  --fake (no sim, bot pilot)
@@ -106,6 +111,8 @@ async function main() {
   const cfg = loadConfig();
   for (const k of ['skill', 'host', 'port', 'joystick']) if (opt[k]) cfg[k] = opt[k];
   if (opt.volume) cfg.volume = Number(opt.volume);
+  if (opt.wingmen !== undefined) cfg.wingmen = Number(opt.wingmen);
+  if (opt.enemies !== undefined) cfg.extraEnemies = Number(opt.enemies);
   if (opt.toughness) cfg.toughness = Number(opt.toughness);
   if (opt.god) cfg.god = true;
   if (opt.loop) cfg.loop = true;
@@ -208,6 +215,14 @@ async function main() {
     audio.start();
     const input = new Input(cfg);
     input.start();
+    // show every recognised control once per press, so a wrong binding is obvious
+    input.on('down', (a) => log(`[${a}]`));
+    let unbound = 0;
+    input.on('raw', (e) => {
+      if (!e.down || e.kind !== 'button') return;
+      const known = Object.values(cfg.bind).some((b) => (b.buttons || []).includes(e.n));
+      if (!known && unbound++ < 20) log(`(joystick button ${e.n} has no aircombat binding)`);
+    });
     if (opt.fake) input.isHeld = (a) => a === 'guns' && sim.trigger;
     const tty = process.stdout.isTTY;
     const status = (line) => { if (tty) process.stdout.write(`\r\x1b[K${line.slice(0, process.stdout.columns - 1)}`); };

@@ -60,13 +60,34 @@ export class FighterAI {
     this.missileTimer = this.skill.missileDelay;
     this.flareTimer = 0;
     this.think = 0;
-    // whom to fight: the player by default; tests fly the player with this
-    // class too and point it at the nearest enemy
-    this.pickTarget = (world) => world.player;
+    this.target = null;
+    this.retarget = 0;
+    this.attacker = null;
+    // whom to fight: the nearest aircraft of the other team, kept for a
+    // while so the pilot doesn't flip between targets every frame
+    this.pickTarget = (world) => this.chooseTarget(world);
+  }
+
+  chooseTarget(world) {
+    const me = this.me;
+    const cur = this.target;
+    const curOk = cur && cur.alive;
+    if (curOk && this.retarget > 0) return cur;
+    this.retarget = 3 + this.rand() * 2;
+    let best = null, bd = Infinity;
+    for (const a of world.hostilesOf(me)) {
+      // bombers are worth a detour for fighters escorting nobody
+      const d = len(sub(a.pos, me.pos)) * (a.role === 'bomber' ? 0.8 : 1);
+      if (d < bd) { bd = d; best = a; }
+    }
+    if (curOk && best !== cur && bd > 0.7 * len(sub(cur.pos, me.pos))) best = cur;
+    this.target = best;
+    return best;
   }
 
   update(dt, world) {
     const me = this.me, ac = me.ac, s = this.skill;
+    this.retarget -= dt;
     const tgt = this.pickTarget(world);
     const gun = me.guns[0];
     this.modeTime += dt;
@@ -95,6 +116,19 @@ export class FighterAI {
       return;
     }
 
+    // 2. Don't fly into anybody (wingmen, other bandits).
+    for (const o of world.actors) {
+      if (o === me || o === tgt || o.gone || !o.ac && o.side !== 'player') continue;
+      const r = sub(o.pos, me.pos);
+      const d = len(r);
+      if (d < 160 && angleBetween(vh, r) < 70 * D2R && dot(sub(o.vel, me.vel), r) < 0) {
+        let away = norm(perp(scale(r, -1), vh));
+        if (len(away) < 0.5) away = norm(cross(vh, [0, 0, 1]));
+        ac.steerToward(norm(add(vh, scale(away, 1.5))), 4, me.type.maxG);
+        return;
+      }
+    }
+
     if (!tgt || !tgt.alive) {
       // fight over: fly level and wander off
       ac.steerToward(norm([vh[0], vh[1], 0]), 1, 2);
@@ -105,12 +139,20 @@ export class FighterAI {
     const rel = sub(tgt.pos, me.pos);
     const dist = len(rel);
     const los = scale(rel, 1 / Math.max(dist, 1));
-    // is the player pointing at me from behind?
     const fromTgt = scale(los, -1);
-    const tgtNose = angleBetween(tgt.f, fromTgt);
-    const myTail = angleBetween(vh, los); // ~180 deg: player behind me
+    // is anybody of the other team pointing at me from behind?
     const threatRange = gun ? gun.def.range * 1.8 : 1500;
-    const threatened = tgtNose < 25 * D2R && myTail > 100 * D2R && dist < threatRange;
+    let threatened = false;
+    for (const h of world.hostilesOf(me)) {
+      const r = sub(h.pos, me.pos);
+      const d = len(r);
+      if (d > threatRange || h.role === 'bomber') continue;
+      if (angleBetween(h.f, scale(r, -1)) < 25 * D2R && angleBetween(vh, r) > 100 * D2R) {
+        threatened = true;
+        this.attacker = h;
+        break;
+      }
+    }
     const incoming = world.missiles.find((m) => m.target === me && m.alive && !m.decoy && !m.lost);
 
     // reaction time: decisions only change every so often
@@ -149,10 +191,11 @@ export class FighterAI {
     if (this.mode === 'defensive') {
       // break turn into the attacker, with jinks to spoil the gun solution
       this.jinkTime -= dt;
-      let d = los;
+      const att = this.attacker && this.attacker.alive ? this.attacker : tgt;
+      let d = norm(sub(att.pos, me.pos));
       if (this.jinkTime <= 0) {
         this.jinkTime = 1.2 + this.rand() * 2;
-        this.jinkDir = this.rand() < s.jink ? rotate(perp(los, vh), vh, (this.rand() - 0.5) * Math.PI) : null;
+        this.jinkDir = this.rand() < s.jink ? rotate(perp(d, vh), vh, (this.rand() - 0.5) * Math.PI) : null;
       }
       if (this.jinkDir) d = norm(add(vh, scale(norm(this.jinkDir), 1.5)));
       ac.steerToward(d, 4, gMax);
@@ -214,16 +257,19 @@ export class BomberAI {
     const climb = clamp((this.alt - me.pos[2]) / 400, -0.15, 0.15);
     ac.steerToward(norm([this.course[0], this.course[1], climb]), 0.8, 1.6);
     ac.throttle = 0.85;
-    const tgt = world.player;
+    const hostiles = world.hostilesOf(me);
     // sectors rotate with the aircraft
     for (const t of me.turrets) t.sector = t.sectorFn(me);
     for (const t of me.turrets) {
       t.gun.trigger = false;
-      if (!tgt || !tgt.alive) continue;
-      const L = leadDirection(me, tgt, t.gun.def);
-      if (L.dist > t.gun.def.range) continue;
-      // each gunner covers its own sector
-      if (angleBetween(L.dir, t.sector) > t.arc) continue;
+      // each gunner takes the closest fighter in its own sector
+      let L = null;
+      for (const h of hostiles) {
+        const c = leadDirection(me, h, t.gun.def);
+        if (c.dist > t.gun.def.range || angleBetween(c.dir, t.sector) > t.arc) continue;
+        if (!L || c.dist < L.dist) L = c;
+      }
+      if (!L) continue;
       t.aim = norm(add(L.dir, [this.rand.gauss() * 0.02, this.rand.gauss() * 0.02, this.rand.gauss() * 0.02]));
       t.gun.trigger = this.rand() < 0.9;
     }
