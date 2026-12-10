@@ -12,6 +12,10 @@ export const GUNS = {
   hmg6: { label: '6 x .50 cal', rps: 78, mv: 870, dmg: 2.0, ammo: 1880, disp: 2.5e-3, k: 3.6e-4, range: 800, converge: 300 },
   // two 20 mm cannon + two 13 mm machine guns (late-war European fighter)
   mixed4: { label: '2 x 20 mm + 2 x 13 mm', rps: 46, mv: 760, dmg: 3.2, ammo: 900, disp: 3.0e-3, k: 4.0e-4, range: 700, converge: 300 },
+  // Bf 109 G-6: one 20 mm MG 151/20 through the hub + two 13 mm MG 131
+  bf109g: { label: '20 mm MG 151 + 2 x 13 mm MG 131', rps: 42, mv: 750, dmg: 3.0, ammo: 800, disp: 2.5e-3, k: 4.0e-4, range: 700, converge: 300 },
+  // eight .303 machine guns or 2 x 20 mm + 4 x .303 (British fighters)
+  brit: { label: '2 x 20 mm + 4 x .303', rps: 60, mv: 780, dmg: 2.2, ammo: 1500, disp: 3.0e-3, k: 4.2e-4, range: 650, converge: 250 },
   // six-barrel 20 mm rotary cannon (jet fighter)
   rotary20: { label: '20 mm rotary', rps: 100, mv: 1050, dmg: 3.0, ammo: 578, disp: 2.0e-3, k: 2.7e-4, range: 1100, converge: 600 },
   // single 30 mm revolver cannon (jet fighter)

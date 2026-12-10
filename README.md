@@ -39,9 +39,12 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
   that speeds up as the missile closes; spoken call-outs ("Bandit, four
   o'clock high, two miles", "Splash one", "Missile launch!") via espeak-ng.
 
-The enemy aircraft are models already installed in your sim: WW2 fighters,
-bombers and jets are picked by name (`aircombat aircraft` shows the list and
-the choice).  If nothing fitting is installed you fight copies of your own
+The enemy aircraft are models already installed in your sim, picked by name
+(`aircombat aircraft` shows the list and the choice).  In the WW2 scenarios
+the sides follow your aircraft: fly a Bf 109, Fw 190 or Zero and the enemies
+are Allied fighters (Spitfire, P-51, ...) and bombers; fly an Allied fighter
+and they are Axis.  Your guns match your aircraft too (Bf 109 G: 20 mm
+MG 151 + 2 x 13 mm MG 131; P-51: 6 x .50; Spitfire: 2 x 20 mm + 4 x .303).  If nothing fitting is installed you fight copies of your own
 aircraft.  Pin models in the config with `"models"`.
 
 ## Setup
@@ -54,21 +57,11 @@ cd fs2024-aircombat
 npm install
 ```
 
-SimConnect must listen on TCP.  The `SimConnect.xml` MSFS 2024 creates in its
-AppData folder (under Proton:
-`<SteamLibrary>/steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/SimConnect.xml`)
-normally already contains a "Static IP4 port" entry on port 500.  If not, add:
-
-```xml
-<SimConnect.Comm>
-    <Descr>Static IP4 port</Descr>
-    <Protocol>IPv4</Protocol>
-    <Scope>local</Scope>
-    <Port>500</Port>
-    <MaxClients>64</MaxClients>
-    <MaxRecvSize>41088</MaxRecvSize>
-</SimConnect.Comm>
-```
+SimConnect must listen on TCP.  Nothing to configure under Proton: Wine
+cannot bind the static port 500 from `SimConnect.xml` (ports below 1024
+need root), but the sim also opens dynamic loopback ports, and aircombat
+finds them on the wineserver (`ss -ltnp`) and connects there.  On Windows or
+with a static port above 1024, set `"port"` in the config.
 
 ## Playing
 

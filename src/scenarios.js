@@ -114,7 +114,7 @@ export function makeEnemies(world, scenario, player, opts = {}) {
       }
       a.ai = new BomberAI(a, skill, world.rand);
     } else {
-      a.guns.push(world.newGun(era.enemyGun));
+      a.guns.push(world.newGun(opts.enemyGun || era.enemyGun));
       a.missiles = scenario.missiles === false ? 0 : era.missiles;
       a.flares = era.flares;
       a.ai = new FighterAI(a, skill, world.rand);

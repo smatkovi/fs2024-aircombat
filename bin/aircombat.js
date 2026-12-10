@@ -91,10 +91,10 @@ async function connectSim(cfg, opt) {
   const sim = new Sim({ host: cfg.host, port: Number(cfg.port), signs: cfg.signs });
   try {
     const o = await sim.connect();
-    console.log(`connected to ${o.applicationName} on ${cfg.host}:${cfg.port}`);
+    console.log(`connected to ${o.applicationName} on ${cfg.host}:${sim.port} (${sim.protocol})`);
   } catch (e) {
     console.error(`cannot reach SimConnect on ${cfg.host}:${cfg.port}: ${e.message}`);
-    console.error('Is the sim running and in a flight? SimConnect.xml needs an IPv4 entry on that port.');
+    console.error('Is the sim running? Under Proton the dynamic port is found automatically.');
     process.exit(1);
   }
   return sim;
@@ -188,8 +188,10 @@ async function main() {
       const tag = Object.entries(MODEL_PATTERNS).filter(([, re]) => re.test(t)).map(([k]) => k);
       console.log(`${tag.length ? `[${tag.join(',')}]`.padEnd(14) : ''.padEnd(14)} ${t}`);
     }
-    console.log(`\nyour aircraft: ${g.playerTitle}`);
-    for (const k of Object.keys(MODEL_PATTERNS)) console.log(`${k}: ${g.pickModel(k).title}`);
+    console.log(`\nyour aircraft: ${g.playerTitle} (${g.isAxis() ? 'Axis: enemies are Allied' : 'enemies are Axis'})`);
+    const pg = g.playerGun();
+    if (pg) console.log(`your guns in WW2 scenarios: ${pg.label}`);
+    for (const k of Object.keys(MODEL_PATTERNS)) console.log(`${k.padEnd(15)} ${g.pickModel(k).title}`);
     sim.close();
     return;
   }

@@ -6,14 +6,30 @@ import {
 import { World } from './world.js';
 import { SCENARIOS, makePlayer, makeEnemies, won } from './scenarios.js';
 import { leadDirection } from './ai.js';
-import { irLock } from './weapons.js';
+import { irLock, GUNS } from './weapons.js';
 
-// Default model choice: first installed aircraft whose title matches.
-export const MODEL_PATTERNS = {
-  ww2_fighter: /(P-?51|Mustang|Spitfire|Bf ?109|Fw ?190|Corsair|F4U|Hellcat|F6F|P-?47|Thunderbolt|P-?38|Lightning|Zero|A6M|Yak-?[39]|Hurricane|P-?40|Warhawk|Wildcat|F4F|Tempest|Typhoon Mk|La-?[57]|Ki-?\d+|Macchi|T-?6|Texan|Harvard)/i,
-  ww2_bomber: /(B-?17|B-?25|B-?24|Mitchell|Lancaster|Ju ?88|He ?111|Mosquito|Ju ?52|DC-?3|C-?47|Dakota|Li-?2)/i,
-  jet_fighter: /(F\/A-?18|F-?18|Hornet|F-?16|F-?15|F-?14|F-?35|F-?22|Eurofighter|Rafale|Gripen|MiG|Su-?\d+|Mirage|Tornado|Harrier|F-?4\b|Phantom|F-?5|Tiger II|L-?39|Albatros|T-?38|Talon|MB-?339|Alpha ?Jet|Hawk T|Draken|Viggen|Saab 3\d)/i,
+// Enemy models: lists of patterns in order of preference.  The first entry
+// with an installed match is used for the whole flight (random livery).
+export const MODELS = {
+  axis_fighter: [/B[Ff] ?109|Me ?109/, /Fw ?190|Focke/i, /\bZero\b|A6M/, /Macchi|Ki-?\d+/],
+  allied_fighter: [/Spitfire/i, /P-?51/, /Corsair|F4U/, /Hellcat|F6F/, /P-?47/, /P-?38/, /Hurricane/i, /P-?40|Warhawk/, /Wildcat|F4F/, /Tempest/, /Yak-?[39]|La-?[57]/, /T-6 Texan|Harvard/],
+  axis_bomber: [/Ju ?88|He ?111/, /Ju ?52/, /DC-?3|C-47|Douglas C-?47/],
+  allied_bomber: [/B-?17/, /B-?25|Mitchell/, /Lancaster/i, /Mosquito/i, /DC-?3|C-47|Douglas C-?47/],
+  jet_fighter: [/F\/?A-?18|Super ?Hornet/i, /F-?16/, /F-?15/, /F-?14/, /Eurofighter/, /Rafale|Gripen|MiG|Su-?\d\d/, /F-?35|F-?22/, /Mirage|Tornado|Harrier|Phantom/, /L-?39|Albatros|T-?38|MB-?339|Alpha ?Jet/],
 };
+// titles the patterns above would catch by mistake
+const NOT_COMBAT = /(Citation|A-?10|Thunderbolt II|SF50|Wolverine|Texan 2|E190|1900|Bonanza)/i;
+// player aircraft that fly for the Axis (enemies are then Allied)
+const AXIS = /B[Ff] ?109|Me ?109|Fw ?190|Focke|\bZero\b|A6M|Ki-?\d+|Macchi|Stuka|Ju ?87/;
+// player guns by aircraft title
+const PLAYER_GUNS = [
+  [/B[Ff] ?109|Me ?109/, 'bf109g'],
+  [/Fw ?190|Focke|Macchi|Zero|A6M|Ki-?\d+/, 'mixed4'],
+  [/Spitfire|Hurricane|Tempest|Typhoon Mk/i, 'brit'],
+  [/P-?51|P-?47|Corsair|F4U|Hellcat|F6F|P-?40|Wildcat|F4F/, 'hmg6'],
+];
+// for "aircombat aircraft": every pattern flattened
+export const MODEL_PATTERNS = Object.fromEntries(Object.entries(MODELS).map(([k, l]) => [k, new RegExp(l.map((r) => r.source).join('|'))]));
 
 function clockOf(player, target) {
   const rel = sub(target.pos, player.pos);
@@ -57,12 +73,29 @@ export class Game {
     this.input.on('down', (a) => this.onAction(a));
   }
 
-  pickModel(typeKey) {
-    const want = this.cfg.models?.[typeKey];
-    const cat = this.catalog || [];
+  isAxis() { return AXIS.test(this.playerTitle); }
+
+  playerGun() {
+    for (const [re, g] of PLAYER_GUNS) if (re.test(this.playerTitle)) return GUNS[g];
+    return null;
+  }
+
+  // role: 'fighter' | 'bomber'
+  enemyModelKey(role) {
+    if (this.scenario?.era === 'jet') return 'jet_fighter';
+    const side = this.isAxis() ? 'allied' : 'axis';
+    return `${side}_${role}`;
+  }
+
+  pickModel(key) {
+    const want = this.cfg.models?.[key] || this.cfg.models?.[key.replace(/^(axis|allied)_/, 'ww2_')];
+    const cat = (this.catalog || []).filter((c) => !NOT_COMBAT.test(c.title));
     const pick = (re) => {
-      const hits = cat.filter((c) => re.test(c.title));
+      let hits = cat.filter((c) => re.test(c.title));
       if (!hits.length) return null;
+      // "Passive" variants are the sim's own lightweight AI models
+      const passive = hits.filter((c) => /passive/i.test(c.title));
+      if (passive.length) hits = passive;
       return hits[Math.floor(Math.random() * hits.length)];
     };
     if (want) {
@@ -70,12 +103,18 @@ export class Game {
       if (exact) return exact;
       const m = pick(new RegExp(want, 'i'));
       if (m) return m;
-      this.log(`model "${want}" for ${typeKey} not installed, falling back`);
+      this.log(`model "${want}" for ${key} not installed, falling back`);
     }
-    const m = pick(MODEL_PATTERNS[typeKey]);
-    if (m) return m;
-    // nothing fitting installed: fight a copy of your own aircraft
-    const own = cat.find((c) => c.title === this.playerTitle);
+    // a fixed choice per flight, so a pair are the same type
+    this.chosen = this.chosen || {};
+    if (this.chosen[key]) return pick(this.chosen[key]) || this.chosen[key];
+    for (const re of MODELS[key] || []) {
+      const m = pick(re);
+      if (m) { this.chosen[key] = re; return m; }
+    }
+    // any WW2 fighter of the other side as last resort, then your own type
+    if (key.endsWith('_bomber')) return this.pickModel(key.replace('bomber', 'fighter'));
+    const own = (this.catalog || []).find((c) => c.title === this.playerTitle);
     return { title: this.playerTitle, livery: own ? own.livery : '' };
   }
 
@@ -97,19 +136,24 @@ export class Game {
     const w = new World({ seed: (Date.now() & 0xffff) + 1, hitFrac: this.cfg.hitFrac });
     w.invulnerable = !!this.cfg.god;
     this.frame = new LocalFrame(s.lat, s.lon);
-    const p = makePlayer(w, sc, { missiles: this.cfg.missiles });
+    this.chosen = {};
+    const ww2 = sc.era === 'ww2';
+    const pg = ww2 ? this.playerGun() : null;
+    const p = makePlayer(w, sc, { missiles: this.cfg.missiles, gun: pg || undefined });
+    if (pg) this.log(`your guns: ${pg.label}`);
     p.maxHp *= this.cfg.toughness;
     p.hp = p.maxHp;
     this.world = w;
     this.player = p;
     this.updatePlayer(s);
     p.prevPos = p.pos.slice();
-    const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill });
+    const enemyGun = ww2 ? (this.isAxis() ? GUNS.hmg6 : GUNS.mixed4) : undefined;
+    const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill, enemyGun });
     this.phase = 'spawning';
     this.kills = 0;
     let i = 0;
     for (const a of enemies) {
-      const key = a.role === 'bomber' ? 'ww2_bomber' : sc.era === 'jet' ? 'jet_fighter' : 'ww2_fighter';
+      const key = this.enemyModelKey(a.role);
       const model = this.pickModel(key);
       const g = this.frame.toGeo(a.pos);
       try {

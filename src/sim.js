@@ -4,6 +4,7 @@
 // so the sim's own AI pilot stays out of it, and moved every sim frame to
 // where our flight model says they are.
 
+import { execFileSync } from 'node:child_process';
 import simconnect from 'node-simconnect';
 
 const {
@@ -24,6 +25,25 @@ const EVENTS = [
 ];
 const SYS = { PAUSE: 900, SIMSTOP: 901, SIMSTART: 902 };
 
+// Loopback TCP ports wineserver listens on (the sim's dynamic SimConnect
+// ports live there); loopback first.
+export function wineServerPorts() {
+  let out = '';
+  try {
+    out = execFileSync('ss', ['-ltnpH'], { encoding: 'utf8' });
+  } catch {
+    return [];
+  }
+  const local = [], other = [];
+  for (const line of out.split('\n')) {
+    if (!line.includes('"wineserver"')) continue;
+    const m = line.match(/\s(127\.0\.0\.1|0\.0\.0\.0):(\d+)\s/);
+    if (!m) continue;
+    (m[1] === '127.0.0.1' ? local : other).push(Number(m[2]));
+  }
+  return [...local, ...other];
+}
+
 export class Sim {
   constructor({ host = '127.0.0.1', port = 500, signs = { pitch: -1, bank: -1 }, log = console.log } = {}) {
     this.host = host;
@@ -43,8 +63,37 @@ export class Sim {
     this.objects = new Set();
   }
 
+  async openAt(port) {
+    const timeout = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
+    // SunRise (MSFS 2024) is needed for liveries/enumeration; fall back for MSFS 2020
+    for (const [name, proto] of [['SunRise', Protocol.SunRise], ['KittyHawk', Protocol.KittyHawk]]) {
+      try {
+        const res = await Promise.race([open('aircombat', proto, { remote: { host: this.host, port } }), timeout(2500)]);
+        this.protocol = name;
+        return res;
+      } catch (e) {
+        if (/ECONNREFUSED|timeout/.test(e.message)) throw e;
+      }
+    }
+    throw new Error('protocol not accepted');
+  }
+
   async connect() {
-    const { recvOpen, handle } = await open('aircombat', Protocol.KittyHawk, { remote: { host: this.host, port: this.port } });
+    // Under Wine the sim cannot bind the static port 500 (< 1024), but it
+    // also opens dynamic ports: find those on the wineserver and try them.
+    const ports = [this.port, ...wineServerPorts().filter((p) => p !== this.port)];
+    let res, lastErr;
+    for (const port of ports) {
+      try {
+        res = await this.openAt(port);
+        this.port = port;
+        break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (!res) throw lastErr || new Error('no SimConnect port found');
+    const { recvOpen, handle } = res;
     this.h = handle;
     this.simName = recvOpen.applicationName;
     const h = handle;
