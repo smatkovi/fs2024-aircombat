@@ -71,6 +71,7 @@ commands:
   play <scenario>         start a fight around your aircraft (fly first!)
   aircraft                installed aircraft and the enemy models chosen
   calibrate               show your attitude as the sim reports it
+  spawntest               park test aircraft 100 m in front of you (visibility check)
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
   selftest                run all scenarios headless (no sim)
@@ -182,6 +183,57 @@ async function main() {
       process.stdout.write(`\rpitch ${s.pitch.toFixed(1).padStart(6)}  bank ${s.bank.toFixed(1).padStart(6)}  hdg ${s.heading.toFixed(0).padStart(3)}  alt ${s.alt.toFixed(0)} m  gnd ${s.ground.toFixed(0)} m  v ${Math.hypot(...s.vel).toFixed(0)} m/s   `);
     };
     sim.startPlayerStream();
+    return;
+  }
+
+  if (cmd === 'spawntest') {
+    // Visibility check: park one model after another 100 m in front of you,
+    // flying formation with you, 15 s each.
+    const { LocalFrame, bodyAxes, D2R, madd } = await import('../src/math.js');
+    const sim = await connectSim(cfg, opt);
+    const audio = new Audio({ volume: cfg.volume, voice: cfg.voice });
+    audio.start();
+    const g = new Game({ sim, audio, input: new Input({}), cfg, log: () => {} });
+    g.playerTitle = await sim.playerTitle();
+    g.catalog = await sim.listAircraft();
+    g.scenario = { era: 'ww2' };
+    const cat = g.catalog;
+    const find = (re) => cat.find((c) => re.test(c.title));
+    const tests = [
+      ['your own type', g.friendModel()],
+      ['enemy fighter', g.pickModel(g.enemyModelKey('fighter'))],
+      ['non-passive model', find(/^P51-D Mustang Asobo Reno$/) || find(/^North American T-6 Texan Reno$/)],
+    ].filter(([, m]) => m);
+    let last = null, obj = null, frame = null;
+    sim.onPlayer = (s) => {
+      last = s;
+      if (obj == null) return;
+      frame = frame || new LocalFrame(s.lat, s.lon);
+      const ax = bodyAxes(s.heading * D2R, s.pitch * D2R, s.bank * D2R);
+      const p = madd(madd(frame.toLocal(s.lat, s.lon, s.alt), ax.f, 100), ax.u, 8);
+      const q = frame.toGeo(p);
+      sim.setPose(obj, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: s.pitch, bank: s.bank, heading: s.heading });
+    };
+    sim.startPlayerStream();
+    while (!last) await new Promise((r) => setTimeout(r, 100));
+    for (const [what, m] of tests) {
+      console.log(`${what}: ${m.title} - 100 m straight ahead for 15 s`);
+      audio.say(`Look ahead. ${what}.`, { urgent: true });
+      try {
+        obj = await sim.spawn({ title: m.title, livery: m.livery, lat: last.lat, lon: last.lon, alt: last.alt + 30, heading: last.heading, kt: Math.hypot(...last.vel) / 0.514444, tail: 'TEST' });
+      } catch (e) {
+        console.log(`  spawn failed: ${e.message}`);
+        continue;
+      }
+      await new Promise((r) => setTimeout(r, 15000));
+      const o = obj;
+      obj = null;
+      sim.remove(o);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    audio.stop();
+    sim.close();
+    setTimeout(() => process.exit(0), 300);
     return;
   }
 
