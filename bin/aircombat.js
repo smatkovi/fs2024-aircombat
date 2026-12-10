@@ -72,6 +72,7 @@ commands:
   aircraft                installed aircraft and the enemy models chosen
   calibrate               show your attitude as the sim reports it
   spawntest               park test aircraft 100 m in front of you (visibility check)
+  vistest                 five ways of inserting an aircraft (A-E): which one can you see?
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
   selftest                run all scenarios headless (no sim)
@@ -231,6 +232,65 @@ async function main() {
       sim.remove(o);
       await new Promise((r) => setTimeout(r, 1500));
     }
+    audio.stop();
+    sim.close();
+    setTimeout(() => process.exit(0), 300);
+    return;
+  }
+
+  if (cmd === 'vistest') {
+    // Which way of putting an aircraft into the sim makes it visible?
+    // Variants A-E, 12 s each, announced by voice and in the terminal.
+    const { LocalFrame, bodyAxes, D2R, madd } = await import('../src/math.js');
+    const sim = await connectSim(cfg, opt);
+    const audio = new Audio({ volume: cfg.volume, voice: cfg.voice });
+    audio.start();
+    const cat = await sim.listAircraft();
+    const pass = cat.find((c) => c.title === 'P51-D Mustang Asobo Reno Passive') || cat.find((c) => /Passive/.test(c.title));
+    const full = cat.find((c) => c.title === 'P51-D Mustang Asobo Reno' && c.livery) || cat.find((c) => c.livery);
+    const variants = [
+      ['A', 'sim flies it itself, nothing frozen', pass, { freeze: false }, 'none', 250],
+      ['B', 'frozen, standing still', pass, { freeze: true }, 'none', 400],
+      ['C', 'frozen and moved by us (the combat method)', pass, { freeze: true }, 'follow', 120],
+      ['D', 'old spawn function, frozen and moved', pass, { freeze: true, legacy: true }, 'follow', 120],
+      ['E', 'full model with livery, frozen and moved', full, { freeze: true }, 'follow', 120],
+    ];
+    let last = null, cur = null, frame = null;
+    sim.onPlayer = (s) => {
+      last = s;
+      if (!cur || cur.mode !== 'follow') return;
+      frame = frame || new LocalFrame(s.lat, s.lon);
+      const ax = bodyAxes(s.heading * D2R, s.pitch * D2R, s.bank * D2R);
+      const p = madd(madd(frame.toLocal(s.lat, s.lon, s.alt), ax.f, cur.dist), ax.u, 6);
+      const q = frame.toGeo(p);
+      sim.setPose(cur.obj, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: s.pitch, bank: s.bank, heading: s.heading });
+    };
+    sim.startPlayerStream();
+    while (!last) await new Promise((r) => setTimeout(r, 100));
+    for (const [letter, what, m, sp, mode, dist] of variants) {
+      if (!m) { console.log(`${letter}: no model`); continue; }
+      const fr = new LocalFrame(last.lat, last.lon);
+      const ax = bodyAxes(last.heading * D2R, 0, 0);
+      const q = fr.toGeo(madd(madd(fr.toLocal(last.lat, last.lon, last.alt), ax.f, dist), [0, 0, 1], 6));
+      console.log(`${letter}: ${what} - ${m.title}${m.livery ? ` [${m.livery}]` : ''}, ${dist} m ahead`);
+      audio.say(`Test ${letter}. Look ahead.`, { urgent: true });
+      try {
+        const obj = await sim.spawn({ title: m.title, livery: m.livery, lat: q.lat, lon: q.lon, alt: q.alt, heading: last.heading, kt: Math.hypot(...last.vel) / 0.514444, tail: `TEST${letter}`, ...sp });
+        cur = { obj, mode, dist };
+        frame = null;
+        console.log(`   object ${obj}`);
+      } catch (e) {
+        console.log(`   spawn failed: ${e.message}`);
+        continue;
+      }
+      await new Promise((r) => setTimeout(r, 12000));
+      const o = cur.obj;
+      cur = null;
+      sim.remove(o);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    audio.say('Test finished.', { urgent: true });
+    await new Promise((r) => setTimeout(r, 1500));
     audio.stop();
     sim.close();
     setTimeout(() => process.exit(0), 300);

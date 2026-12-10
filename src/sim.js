@@ -196,7 +196,7 @@ export class Sim {
   }
 
   // Spawn an AI aircraft at lat/lon/alt (m) with heading (deg) and speed (kt).
-  async spawn({ title, livery = '', lat, lon, alt, heading, kt, tail = 'BANDIT' }) {
+  async spawn({ title, livery = '', lat, lon, alt, heading, kt, tail = 'BANDIT', freeze = true, legacy = false }) {
     const pos = new InitPosition();
     pos.latitude = lat;
     pos.longitude = lon;
@@ -213,12 +213,14 @@ export class Sim {
         if (this.spawnWait.has(id)) { this.spawnWait.delete(id); reject(new Error('spawn timeout')); }
       }, 10000);
     });
-    const send = this.h.aICreateNonATCAircraftEx1(title, livery, tail, pos, id);
+    const send = legacy
+      ? this.h.aICreateNonATCAircraft(title, tail, pos, id)
+      : this.h.aICreateNonATCAircraftEx1(title, livery, tail, pos, id);
     this.track(send, `spawn ${id} ${title}`);
     const obj = await wait;
     this.objects.add(obj);
     // keep the sim's AI pilot out: we fly it
-    for (const e of ['FREEZE_LATITUDE_LONGITUDE_SET', 'FREEZE_ALTITUDE_SET', 'FREEZE_ATTITUDE_SET']) this.send(obj, e, 1);
+    if (freeze) for (const e of ['FREEZE_LATITUDE_LONGITUDE_SET', 'FREEZE_ALTITUDE_SET', 'FREEZE_ATTITUDE_SET']) this.send(obj, e, 1);
     this.send(obj, 'GEAR_UP', 0);
     return obj;
   }
