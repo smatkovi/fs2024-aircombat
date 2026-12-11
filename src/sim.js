@@ -22,6 +22,7 @@ const EVENTS = [
   'GEAR_UP', 'SMOKE_ON', 'SMOKE_OFF', 'ENGINE_AUTO_START',
   'TOGGLE_ENGINE1_FAILURE', 'TOGGLE_ENGINE2_FAILURE', 'TOGGLE_ENGINE3_FAILURE', 'TOGGLE_ENGINE4_FAILURE',
   'TOGGLE_ELECTRICAL_FAILURE', 'TOGGLE_HYDRAULIC_FAILURE', 'TOGGLE_PITOT_BLOCKAGE', 'TOGGLE_VACUUM_FAILURE',
+  'REPAIR_AND_REFUEL',
 ];
 const SYS = { PAUSE: 900, SIMSTOP: 901, SIMSTART: 902 };
 
@@ -296,6 +297,13 @@ export class Sim {
   repairAll() {
     for (const f of [...this.failures]) this.setFailure(f, false);
     try { this.smoke(USER, false); } catch { /* ignore */ }
+  }
+
+  // The sim's own repair: fixes its damage model and refuels (ignored when
+  // the sim enforces realism).  Our failure toggles are undone first.
+  repairAndRefuel() {
+    this.repairAll();
+    this.send(USER, 'REPAIR_AND_REFUEL', 0);
   }
 
   text(msg, seconds = 4) {

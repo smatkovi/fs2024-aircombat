@@ -76,6 +76,7 @@ export class FakeSim {
   setFailure(name, on) { if (on) this.failures.add(name); else this.failures.delete(name); }
   smoke() {}
   repairAll() { this.failures.clear(); }
+  repairAndRefuel() { this.repairAll(); }
   text(msg) { this.texts.push(msg); }
   cleanup() { this.objects.clear(); this.repairAll(); }
   close() { clearInterval(this.timer); }

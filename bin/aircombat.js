@@ -61,7 +61,7 @@ function parseArgs(argv) {
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) opt[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies'].includes(k)) opt[k] = argv[++i];
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl'].includes(k)) opt[k] = argv[++i];
       else opt[k] = true;
     } else pos.push(a);
   }
@@ -82,6 +82,8 @@ commands:
   sounds                  play every sound effect
   lod [desktop [vr]]      show/set the sim's object level of detail (sim closed), e.g. lod 3 2
   install-effects         build the tracer/smoke package and put it into the Community folder
+  repair                  the sim's repair + refuel for your aircraft, then its state
+  status                  your aircraft's engines, failures, flaps, gear (why won't it fly?)
   effecttest              show the four effect objects 80 m in front of you
   selftest                run all scenarios headless (no sim)
 
@@ -127,6 +129,7 @@ async function main() {
   if (opt.toughness) cfg.toughness = Number(opt.toughness);
   if (opt.god) cfg.god = true;
   if (opt.loop) cfg.loop = true;
+  if (opt['start-agl'] != null) cfg.minAgl = Number(opt['start-agl']);
   if (opt['no-voice']) cfg.voice = false;
   if (opt['no-failures']) cfg.failures = false;
   if (opt['no-aimtone']) cfg.aimTone = false;
@@ -184,6 +187,26 @@ async function main() {
     inp.start();
     console.log('press joystick buttons / keys (Ctrl+C to quit)');
     return;
+  }
+
+  if (cmd === 'repair') {
+    // the sim's repair + refuel for the user aircraft, then its state
+    const sim = await connectSim(cfg, opt);
+    sim.repairAndRefuel();
+    console.log('sent REPAIR_AND_REFUEL (the sim ignores it when its realism settings forbid it)');
+    await new Promise((r) => setTimeout(r, 800));
+    sim.close();
+    const { spawnSync } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'status.js'), String(sim.port)], { stdio: 'inherit' });
+    process.exit(0);
+  }
+
+  if (cmd === 'status') {
+    const { spawnSync } = await import('node:child_process');
+    const { fileURLToPath } = await import('node:url');
+    spawnSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'status.js')], { stdio: 'inherit' });
+    process.exit(0);
   }
 
   if (cmd === 'calibrate') {
@@ -464,6 +487,7 @@ async function main() {
     const logDir = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aircombat');
     fs.mkdirSync(logDir, { recursive: true });
     const logFile = path.join(logDir, 'play.log');
+    try { fs.renameSync(logFile, path.join(logDir, 'play.prev.log')); } catch { /* first run */ }
     fs.writeFileSync(logFile, `# aircombat play ${process.argv.slice(3).join(' ')} - ${new Date().toISOString()}\n`);
     const toFile = (line) => { try { fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${line}\n`); } catch { /* ignore */ } };
     const log = (...a) => {

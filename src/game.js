@@ -359,7 +359,7 @@ export class Game {
     if (r.k >= 1) {
       r.done = true;
       p.hp = p.maxHp;
-      this.sim.repairAll?.();
+      (this.sim.repairAndRefuel || this.sim.repairAll)?.call(this.sim);
       this.damageStep = 0;
       this.log('ground crew done');
       this.audio.say('Ready to go. Good hunting.', { urgent: true });

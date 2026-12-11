@@ -103,8 +103,14 @@ hull, 15 s plus up to 40 s more for a wreck, shown as `GROUND CREW n%` in
 the status box.  Hydraulic and electrical failures set by the damage are
 undone as the hull is repaired.  Rolling off early keeps what is done so
 far.  If the sim does not report the `ON ANY RUNWAY` variable, any full
-stop on the ground counts.  Damage the sim itself models (crash damage,
-an overheated engine) is not touched.
+stop on the ground counts.  When done the crew also sends the sim's own
+REPAIR_AND_REFUEL, which fixes the sim's damage model and refuels
+(ignored if the sim's realism settings forbid it).
+
+Plane will not fly?  `aircombat status` prints engines, failures, flaps,
+gear and fuel; `aircombat repair` sends REPAIR_AND_REFUEL right away.
+`--start-agl 100` starts the fight lower than the default 300 m.
+The previous fight's log is kept as `play.prev.log`.
 
 Controls (default, change them in the config):
 
