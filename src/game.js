@@ -47,7 +47,8 @@ const callsign = (a) => NUM[Number(a.name.split(' ')[1]) + 1] || 'wingman';
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
 export class Game {
-  constructor({ sim, audio, input, cfg, log = console.log, status = null }) {
+  constructor({ sim, audio, input, cfg, log = console.log, status = null, trace = null }) {
+    this.trace = trace;
     this.sim = sim;
     this.audio = audio;
     this.input = input;
@@ -145,8 +146,21 @@ export class Game {
     this.stop();
     this.scenarioName = name;
     this.scenario = sc;
-    const s = await this.waitForPlayer();
-    if (s.onGround) this.log('warning: you are on the ground; take off first, enemies spawn around you');
+    let s = await this.waitForPlayer();
+    // enemies and wingmen spawn around you at fighting speed: wait until you
+    // are up there too
+    const ready = (x) => !x.onGround && x.alt - x.ground > (this.cfg.minAgl ?? 300) && Math.hypot(...x.vel) > 55;
+    if (!ready(s)) {
+      this.log(`waiting until you are airborne, above ${this.cfg.minAgl ?? 300} m over the ground and faster than 200 km/h ...`);
+      this.audio.say('Waiting. Climb above one thousand feet.', { urgent: true });
+      this.phase = 'waiting';
+      const token = (this.startToken = (this.startToken || 0) + 1);
+      while (!ready(this.last)) {
+        await new Promise((r) => setTimeout(r, 250));
+        if (this.phase !== 'waiting' || token !== this.startToken) return; // restarted or ended
+      }
+      s = this.last;
+    }
     const w = new World({ seed: (Date.now() & 0xffff) + 1, hitFrac: this.cfg.hitFrac });
     w.invulnerable = !!this.cfg.god;
     this.frame = new LocalFrame(s.lat, s.lon);
@@ -197,6 +211,8 @@ export class Game {
   }
 
   stop() {
+    this.startToken = (this.startToken || 0) + 1;
+    if (this.phase === 'waiting') this.phase = 'idle';
     if (!this.world) return;
     for (const a of this.world.actors) if (a.handle != null) this.sim.remove(a.handle);
     this.sim.repairAll();
@@ -450,6 +466,19 @@ export class Game {
         const range = nm < 0.6 ? 'close' : nm < 1.5 ? 'one mile' : `${NUM[Math.min(12, Math.round(nm))] || Math.round(nm)} miles`;
         A.say(`Bandit, ${NUM[clock]} o'clock${hl}, ${range}.`);
       }
+    }
+
+    // trace for the log file: every aircraft relative to you
+    this.traceT = (this.traceT || 0) - dt;
+    if (this.trace && this.traceT <= 0) {
+      this.traceT = 2;
+      const me = `you alt ${p.pos[2].toFixed(0)} agl ${(p.pos[2] - p.groundAlt).toFixed(0)} v ${len(p.vel).toFixed(0)} hdg ${(p.att.psi * R2D).toFixed(0)} hp ${p.hp.toFixed(0)}/${p.maxHp} ammo ${gun ? gun.ammo : '-'}`;
+      const others = w.actors.filter((a) => a !== p).map((a) => {
+        const { clock, hl, dist } = clockOf(p, a);
+        const st = a.gone ? 'gone' : a.alive ? (a.ai?.mode || '') : 'down';
+        return `${a.name}[${a.handle ?? '-'}] ${clock}h${hl} ${dist.toFixed(0)}m alt ${a.pos[2].toFixed(0)} v ${len(a.vel).toFixed(0)} ${st}`;
+      });
+      this.trace(`${me} | ${others.join(' | ')}`);
     }
 
     // status line

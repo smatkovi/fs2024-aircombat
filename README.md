@@ -77,8 +77,10 @@ with a static port above 1024, set `"port"` in the config.
 
 ## Playing
 
-1. Start a free flight in a fighter, get airborne, climb to 2-3 km.
+1. Start a free flight in a fighter.
 2. In a terminal: `node bin/aircombat.js play ww2-duel` (or any scenario).
+   It waits until you are airborne, 300 m above the ground and faster than
+   200 km/h, then spawns the fight around you.
 3. Fight.  Ctrl+C ends it and removes the enemies.
 
 Controls (default, change them in the config):
@@ -97,6 +99,9 @@ prints button numbers and key codes as you press them.
 
 Every recognised control is echoed in the terminal (`[guns]`), and joystick
 buttons without a binding are reported, so a wrong button shows up at once.
+
+Every fight is logged to `~/.cache/aircombat/play.log`, including the
+position of every aircraft relative to you every 2 s.
 
 Options: `--skill rookie|veteran|ace` (default rookie), `--wingmen N`,
 `--enemies N`, `--god`, `--loop`, `--no-voice`,

@@ -331,6 +331,7 @@ async function main() {
     input.start();
     // show every recognised control once per press, so a wrong binding is obvious
     input.on('down', (a) => log(`[${a}]`));
+    input.on('raw', (e) => toFile(`raw ${e.kind} ${e.n} ${e.down ? 'down' : 'up'}`));
     let unbound = 0;
     input.on('raw', (e) => {
       if (!e.down || e.kind !== 'button') return;
@@ -340,8 +341,20 @@ async function main() {
     if (opt.fake) input.isHeld = (a) => a === 'guns' && sim.trigger;
     const tty = process.stdout.isTTY;
     const status = (line) => { if (tty) process.stdout.write(`\r\x1b[K${line.slice(0, process.stdout.columns - 1)}`); };
-    const log = (...a) => { if (tty) process.stdout.write('\r\x1b[K'); console.log(...a); };
-    const game = new Game({ sim, audio, input, cfg, log, status });
+    // everything also goes to a log file, for looking at a fight afterwards
+    const logDir = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aircombat');
+    fs.mkdirSync(logDir, { recursive: true });
+    const logFile = path.join(logDir, 'play.log');
+    fs.writeFileSync(logFile, `# aircombat play ${process.argv.slice(3).join(' ')} - ${new Date().toISOString()}\n`);
+    const toFile = (line) => { try { fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${line}\n`); } catch { /* ignore */ } };
+    const log = (...a) => {
+      if (tty) process.stdout.write('\r\x1b[K');
+      console.log(...a);
+      toFile(a.map(String).join(' '));
+    };
+    process.on('uncaughtException', (e) => { toFile(`CRASH ${e.stack}`); console.error(e); process.exit(1); });
+    process.on('unhandledRejection', (e) => { toFile(`CRASH ${e?.stack || e}`); console.error(e); });
+    const game = new Game({ sim, audio, input, cfg, log, status, trace: toFile });
     let quitting = false;
     const quit = (code = 0) => {
       if (quitting) return;
@@ -354,6 +367,7 @@ async function main() {
     process.on('SIGINT', () => quit(0));
     process.on('SIGTERM', () => quit(0));
     sim.onStop = () => { log('flight ended'); quit(0); };
+    log(`log file: ${logFile}`);
     await game.init();
     await game.start(name);
     if (opt.fake && opt.seconds) setTimeout(() => quit(0), Number(opt.seconds) * 1000);
