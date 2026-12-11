@@ -13,7 +13,7 @@ import { Effects } from './effects.js';
 // Enemy models: lists of patterns in order of preference.  The first entry
 // with an installed match is used for the whole flight (random livery).
 export const MODELS = {
-  axis_fighter: [/B[Ff] ?109|Me ?109/, /F[Ww] ?190|Focke/i, /\bZero\b|A6M/, /Macchi|Ki-?\d+/, /Me[- ]?262|Schwalbe/i],
+  axis_fighter: [/B[Ff] ?109|Me ?109/, /F[Ww] ?190|Focke/i, /\bZero\b|A6M/, /Macchi|Ki-?\d+/, /Me[- ]?262|Schwalbe/i, /Horten|Ho ?229/i],
   allied_fighter: [/Spitfire/i, /P-?51/, /Corsair|F4U/, /Hellcat|F6F/, /P-?47/, /P-?38/, /Hurricane/i, /P-?40|Warhawk/, /Wildcat|F4F/, /Tempest/, /Yak-?[39]|La-?[57]/, /T-6 Texan|Harvard/],
   axis_bomber: [/Ju ?88|He ?111/, /Ju ?52/, /DC-?3|C-47|Douglas C-?47/],
   allied_bomber: [/B-?17/, /B-?25|Mitchell/, /Lancaster/i, /Mosquito/i, /DC-?3|C-47|Douglas C-?47/],
@@ -23,12 +23,13 @@ export const MODELS = {
 const NOT_COMBAT = /(Citation|A-?10|Thunderbolt II|SF50|Wolverine|Texan 2|E190|1900|Bonanza)/i;
 const REARM_TIME = 15; // seconds from empty to full when standing on a runway
 // player aircraft that fly for the Axis (enemies are then Allied)
-const AXIS = /B[Ff] ?109|Me ?109|F[Ww] ?190|Focke|Me[- ]?262|ME[- ]?262|Schwalbe|\bZero\b|A6M|Ki-?\d+|Macchi|Stuka|Ju ?87/;
+const AXIS = /B[Ff] ?109|Me ?109|F[Ww] ?190|Focke|Me[- ]?262|ME[- ]?262|Schwalbe|Horten|Ho ?229|\bZero\b|A6M|Ki-?\d+|Macchi|Stuka|Ju ?87/;
 // player guns by aircraft title
 const PLAYER_GUNS = [
   [/B[Ff] ?109|Me ?109/, 'bf109g'],
   [/F[Ww] ?190|Focke/i, 'fw190a'],
   [/Me[- ]?262|Schwalbe/i, 'mk108'],
+  [/Horten|Ho ?229/i, 'mk108x2'],
   [/Macchi|Zero|A6M|Ki-?\d+/, 'mixed4'],
   [/Spitfire|Hurricane|Tempest|Typhoon Mk/i, 'brit'],
   [/P-?51|P-?47|Corsair|F4U|Hellcat|F6F|P-?40|Wildcat|F4F/, 'hmg6'],
@@ -90,8 +91,8 @@ export class Game {
 
   isAxis() { return AXIS.test(this.playerTitle); }
 
-  // wingmen fly the player's model, so a Me 262 player gets jet wingmen
-  friendType() { return /Me[- ]?262|Schwalbe/i.test(this.playerTitle) ? TYPES.ww2_jet : undefined; }
+  // wingmen fly the player's model, so a Me 262 or Ho 229 player gets jet wingmen
+  friendType() { return /Me[- ]?262|Schwalbe|Horten|Ho ?229/i.test(this.playerTitle) ? TYPES.ww2_jet : undefined; }
 
   playerGun() {
     for (const [re, g] of PLAYER_GUNS) if (re.test(this.playerTitle)) return GUNS[g];
