@@ -111,3 +111,31 @@ test('stall warning ramps up toward the stall angle', async () => {
   g.stallCue({ ...base, stallAlpha: 0, alpha: NaN, ias: 75 }, 0.02);
   assert.ok(tones.stall.pulse > 3);
 });
+
+test('standing on a runway rearms the player', async () => {
+  const { Game } = await import('../src/game.js');
+  const said = [];
+  const sim = { onRunway: true };
+  const g = new Game({ sim, audio: { setTone() {}, say: (t) => said.push(t) }, input: { on() {} }, cfg: {}, log: () => {} });
+  const gun = { ammo: 100, def: { ammo: 800 } };
+  g.player = { alive: true, guns: [gun], missiles: 0, maxMissiles: 2, flares: 5, maxFlares: 30 };
+  const stopped = { onGround: true, vel: [0.3, 0, 0] };
+  for (let t = 0; t < 2; t += 0.1) g.rearmStep(stopped, 0.1);
+  assert.equal(gun.ammo, 100); // still waiting
+  for (let t = 0; t < 9; t += 0.1) g.rearmStep(stopped, 0.1);
+  assert.ok(gun.ammo > 100 && gun.ammo < 800 && said.includes('Rearming.'));
+  // rolling off keeps what is loaded
+  const part = gun.ammo;
+  g.rearmStep({ ...stopped, vel: [10, 0, 0] }, 0.1);
+  assert.equal(gun.ammo, part);
+  // off the runway nothing happens
+  sim.onRunway = false;
+  for (let t = 0; t < 30; t += 0.1) g.rearmStep(stopped, 0.1);
+  assert.equal(gun.ammo, part);
+  sim.onRunway = true;
+  for (let t = 0; t < 30; t += 0.1) g.rearmStep(stopped, 0.1);
+  assert.equal(gun.ammo, 800);
+  assert.equal(g.player.missiles, 2);
+  assert.equal(g.player.flares, 30);
+  assert.ok(said.some((t) => /Rearmed/.test(t)));
+});

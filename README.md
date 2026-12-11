@@ -94,6 +94,12 @@ with a static port above 1024, set `"port"` in the config.
    200 km/h, then spawns the fight around you.
 3. Fight.  Ctrl+C ends it and removes the enemies.
 
+Out of ammunition?  Land, stop on a runway and wait: after 3 s the ground
+crew rearms you (guns, missiles, flares) over 15 s, shown as `REARMING n%`
+in the status box.  Rolling off early keeps what was loaded so far.  If
+the sim does not report the `ON ANY RUNWAY` variable, any full stop on the
+ground counts.
+
 Controls (default, change them in the config):
 
 | action  | joystick button | key          |

@@ -134,6 +134,8 @@ export function makePlayer(world, scenario, overrides = {}) {
   p.missiles = missiles;
   p.missileDef = MISSILES.ir;
   p.flares = era.flares;
+  p.maxMissiles = missiles; // what a stop on a runway refills to
+  p.maxFlares = era.flares;
   world.add(p);
   return p;
 }

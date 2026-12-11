@@ -12,8 +12,8 @@ const {
   InitPosition, RawBuffer, EventFlag, SimObjectType, TextType, DataRequestFlag,
 } = simconnect;
 
-const DEF = { PLAYER: 1, TITLE: 2, POSE: 3, GROUND: 4 };
-const REQ = { PLAYER: 1, TITLE: 2, ENUM: 3, SPAWN: 1000, GROUND: 5000 };
+const DEF = { PLAYER: 1, TITLE: 2, POSE: 3, GROUND: 4, RUNWAY: 5 };
+const REQ = { PLAYER: 1, TITLE: 2, ENUM: 3, RUNWAY: 4, SPAWN: 1000, GROUND: 5000 };
 const USER = SimConnectConstants.OBJECT_ID_USER;
 const PRIORITY_HIGHEST = 1;
 
@@ -110,6 +110,8 @@ export class Sim {
     h.addToDataDefinition(DEF.TITLE, 'TITLE', null, SimConnectDataType.STRING256);
     for (const [n, u] of P.slice(0, 6)) h.addToDataDefinition(DEF.POSE, n, u, SimConnectDataType.FLOAT64);
     h.addToDataDefinition(DEF.GROUND, 'GROUND ALTITUDE', 'meters', SimConnectDataType.FLOAT64);
+    // own definition, so an unknown variable cannot break the main stream
+    h.addToDataDefinition(DEF.RUNWAY, 'ON ANY RUNWAY', 'bool', SimConnectDataType.FLOAT64);
 
     EVENTS.forEach((name, i) => {
       this.ev[name] = 100 + i;
@@ -150,6 +152,8 @@ export class Sim {
         });
       } else if (r.requestID === REQ.TITLE) {
         this.titleWait?.(r.data.readString256());
+      } else if (r.requestID === REQ.RUNWAY) {
+        this.onRunway = r.data.readFloat64() > 0.5;
       } else if (this.groundReq.has(r.requestID)) {
         this.groundReq.get(r.requestID)(r.data.readFloat64());
       }
@@ -167,6 +171,7 @@ export class Sim {
 
   startPlayerStream() {
     this.h.requestDataOnSimObject(REQ.PLAYER, DEF.PLAYER, USER, SimConnectPeriod.SIM_FRAME);
+    this.h.requestDataOnSimObject(REQ.RUNWAY, DEF.RUNWAY, USER, SimConnectPeriod.SECOND);
   }
 
   playerTitle() {

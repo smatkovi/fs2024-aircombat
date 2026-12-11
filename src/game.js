@@ -20,6 +20,7 @@ export const MODELS = {
 };
 // titles the patterns above would catch by mistake
 const NOT_COMBAT = /(Citation|A-?10|Thunderbolt II|SF50|Wolverine|Texan 2|E190|1900|Bonanza)/i;
+const REARM_TIME = 15; // seconds from empty to full when standing on a runway
 // player aircraft that fly for the Axis (enemies are then Allied)
 const AXIS = /B[Ff] ?109|Me ?109|Fw ?190|Focke|\bZero\b|A6M|Ki-?\d+|Macchi|Stuka|Ju ?87/;
 // player guns by aircraft title
@@ -310,6 +311,40 @@ export class Game {
     }
   }
 
+  // Standing still on a runway rearms the player: after a short wait the guns,
+  // missiles and flares fill up over REARM_TIME seconds. Rolling off stops
+  // it (what is loaded so far stays). If the sim does not report the runway
+  // flag, any stop on the ground counts.
+  rearmStep(s, dt) {
+    const p = this.player;
+    const still = p.alive && s.onGround && Math.hypot(...s.vel) < 2 && this.sim.onRunway !== false;
+    if (!still) {
+      if (this.rearm?.from && !this.rearm.done) { this.log('rearming interrupted'); this.audio.say('Rearm interrupted.'); }
+      this.rearm = null;
+      return;
+    }
+    const r = (this.rearm ??= { wait: 3, k: 0 });
+    if (r.done) return;
+    if (r.wait > 0) { r.wait -= dt; return; }
+    if (!r.from) {
+      r.from = { ammo: p.guns.map((g) => g.ammo), missiles: p.missiles, flares: p.flares };
+      const full = p.guns.every((g) => g.ammo >= g.def.ammo) && p.missiles >= (p.maxMissiles || 0) && p.flares >= (p.maxFlares || 0);
+      if (full) { r.done = true; return; }
+      this.log('rearming');
+      this.audio.say('Rearming.', { urgent: true });
+    }
+    r.k = Math.min(1, r.k + dt / REARM_TIME);
+    const fill = (from, max) => Math.max(from, Math.floor(from + (max - from) * r.k));
+    p.guns.forEach((g, i) => { g.ammo = Math.max(g.ammo, fill(r.from.ammo[i], g.def.ammo)); });
+    p.missiles = Math.max(p.missiles, fill(r.from.missiles, p.maxMissiles || 0));
+    p.flares = Math.max(p.flares, fill(r.from.flares, p.maxFlares || 0));
+    if (r.k >= 1) {
+      r.done = true;
+      this.log('rearmed');
+      this.audio.say('Rearmed. Good hunting.', { urgent: true });
+    }
+  }
+
   hudState() {
     const w = this.world, p = this.player;
     const msg = {
@@ -322,6 +357,7 @@ export class Game {
     if (this.warnings.stall) warn.push('STALL');
     if (this.warnings.terrain) warn.push('PULL UP');
     if (warn.length) out.warn = warn.join('  ');
+    if (this.rearm?.from && !this.rearm.done) out.msg = `REARMING ${Math.round(this.rearm.k * 100)}%`;
     if (!w || !p) return out;
     const gun = p.guns[0];
     out.hp = p.hp / p.maxHp;
@@ -363,6 +399,7 @@ export class Game {
     p.prevPos = p.pos.slice();
     this.updatePlayer(s);
     for (const g of p.guns) g.trigger = p.alive && !s.onGround && this.input.isHeld('guns');
+    this.rearmStep(s, dt);
     const n = Math.max(1, Math.ceil(dt / (1 / 60)));
     for (let i = 0; i < n; i++) {
       if (i > 0) p.prevPos = p.pos.slice();
