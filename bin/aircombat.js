@@ -24,7 +24,7 @@ const DEFAULTS = {
   effects: true, // tracers, smoke and fire (needs the aircombat-effects package)
   hud: true, // status box over the sim (damage, ammunition, ...)
   traffic: true, // the sim's own traffic can be hit (and shot down)
-  dots: true, // far aircraft shown as dark specks (needs effects 0.3)
+  dots: false, // far aircraft also shown as dark specks (--dots / panel; needs package 0.4)
   hudPos: '+20+20',
   liveryTitles: false, // spawn livery-variant titles (invisible in MSFS 2024 as of 12/2026)
   growl: true,
@@ -72,7 +72,7 @@ function parseArgs(argv) {
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) opt[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl', 'community', 'panel-port', 'seconds', 'usercfg'].includes(k)) opt[k] = argv[++i];
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl', 'community', 'panel-port', 'seconds', 'usercfg', 'steps', 'hold'].includes(k)) opt[k] = argv[++i];
       else opt[k] = true;
     } else pos.push(a);
   }
@@ -90,6 +90,7 @@ commands:
   aircraft                installed aircraft and the enemy models chosen
   calibrate               show your attitude as the sim reports it
   spawntest               park test aircraft 100 m in front of you (visibility check)
+  rangetest               an enemy straight ahead, moved out 1..12 km: how far is it drawn?
   vistest                 five ways of inserting an aircraft (A-E): which one can you see?
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
@@ -173,6 +174,7 @@ async function main() {
   if (opt['no-hud']) cfg.hud = false;
   if (opt['no-traffic']) cfg.traffic = false;
   if (opt['no-dots']) cfg.dots = false;
+  if (opt.dots) cfg.dots = true;
 
   if (cmd === 'help' || opt.help) return usage();
 
@@ -292,6 +294,58 @@ async function main() {
       process.stdout.write(`\rpitch ${s.pitch.toFixed(1).padStart(6)}  bank ${s.bank.toFixed(1).padStart(6)}  hdg ${s.heading.toFixed(0).padStart(3)}  alt ${s.alt.toFixed(0)} m  gnd ${s.ground.toFixed(0)} m  v ${Math.hypot(...s.vel).toFixed(0)} m/s   `);
     };
     sim.startPlayerStream();
+    return;
+  }
+
+  if (cmd === 'rangetest') {
+    // How far does the sim draw an aircraft?  One enemy model straight ahead,
+    // a little above the horizon (against the sky), moved out step by step;
+    // each distance is announced.  Fly straight and level while it runs.
+    const { LocalFrame, D2R } = await import('../src/math.js');
+    const sim = await connectSim(cfg, opt);
+    const audio = new Audio({ volume: cfg.volume, voice: cfg.voice });
+    audio.start();
+    const g = new Game({ sim, audio, input: new Input({}), cfg, log: () => {} });
+    g.playerTitle = await sim.playerTitle();
+    g.catalog = await sim.listAircraft();
+    g.scenario = { era: 'ww2' };
+    const m = g.pickModel(g.enemyModelKey('fighter'));
+    const steps = (opt.steps ? String(opt.steps).split(',') : ['1', '2', '3', '4', '5', '6', '8', '10', '12']).map(Number);
+    const hold = Number(opt.hold || 10);
+    let last = null, obj = null, dist = 0, frame = null;
+    sim.onPlayer = (s) => {
+      last = s;
+      if (obj == null) return;
+      frame = frame || new LocalFrame(s.lat, s.lon);
+      const me = frame.toLocal(s.lat, s.lon, s.alt), h = s.heading * D2R;
+      // level along your heading, 1.5 degrees above the horizon
+      const p = [me[0] + Math.sin(h) * dist, me[1] + Math.cos(h) * dist, me[2] + dist * Math.tan(1.5 * D2R)];
+      const q = frame.toGeo(p);
+      sim.setPose(obj, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: 0, bank: 0, heading: s.heading });
+    };
+    sim.startPlayerStream();
+    while (!last) await new Promise((r) => setTimeout(r, 100));
+    console.log(`model: ${m.title}; straight ahead, slightly above the horizon, ${hold} s per step`);
+    dist = steps[0] * 1000;
+    try {
+      obj = await sim.spawn({ title: m.title, livery: m.livery, lat: last.lat, lon: last.lon, alt: last.alt + 50, heading: last.heading, kt: Math.hypot(...last.vel) / 0.514444, tail: 'RANGE' });
+    } catch (e) {
+      console.log(`spawn failed: ${e.message}`);
+      process.exit(1);
+    }
+    for (const km of steps) {
+      dist = km * 1000;
+      console.log(`${km} km`);
+      audio.say(`${km} kilometers.`, { urgent: true });
+      await new Promise((r) => setTimeout(r, hold * 1000));
+    }
+    const o = obj;
+    obj = null;
+    sim.remove(o);
+    await new Promise((r) => setTimeout(r, 800));
+    audio.stop();
+    sim.close();
+    setTimeout(() => process.exit(0), 300);
     return;
   }
 
