@@ -5,14 +5,14 @@
   "extensions": {
    "ASOBO_asset_optimized": {
     "BoundingBoxMax": [
-     2.5,
-     2.5,
-     2.5
+     3,
+     3,
+     3
     ],
     "BoundingBoxMin": [
-     -2.5,
-     -2.5,
-     -2.5
+     -3,
+     -3,
+     -3
     ],
     "MajorVersion": 4,
     "MinorVersion": 4
@@ -24,7 +24,8 @@
  },
  "extensionsUsed": [
   "ASOBO_normal_map_convention",
-  "ASOBO_asset_optimized"
+  "ASOBO_asset_optimized",
+  "MSFT_texture_dds"
  ],
  "scene": 0,
  "scenes": [
@@ -46,11 +47,14 @@
    "doubleSided": true,
    "alphaMode": "BLEND",
    "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
     "baseColorFactor": [
-     0.75,
-     0.75,
-     0.75,
-     0.45
+     0.85,
+     0.85,
+     0.85,
+     0.55
     ],
     "metallicFactor": 0,
     "roughnessFactor": 1
@@ -75,7 +79,7 @@
      "material": 0,
      "extras": {
       "ASOBO_primitive": {
-       "PrimitiveCount": 320,
+       "PrimitiveCount": 6,
        "VertexType": "VTX",
        "VertexVersion": 2
       }
@@ -88,58 +92,58 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 162,
+   "count": 12,
    "type": "VEC3",
    "min": [
-    -2.5,
-    -2.5,
-    -2.5
+    -3,
+    -3,
+    -3
    ],
    "max": [
-    2.5,
-    2.5,
-    2.5
+    3,
+    3,
+    3
    ]
   },
   {
    "bufferView": 0,
    "byteOffset": 12,
    "componentType": 5120,
-   "count": 162,
+   "count": 12,
    "type": "VEC4"
   },
   {
    "bufferView": 0,
    "byteOffset": 16,
    "componentType": 5120,
-   "count": 162,
+   "count": 12,
    "type": "VEC4"
   },
   {
    "bufferView": 0,
    "byteOffset": 20,
    "componentType": 5122,
-   "count": 162,
+   "count": 12,
    "type": "VEC2"
   },
   {
    "bufferView": 0,
    "byteOffset": 24,
    "componentType": 5122,
-   "count": 162,
+   "count": 12,
    "type": "VEC2"
   },
   {
    "bufferView": 0,
    "byteOffset": 28,
    "componentType": 5123,
-   "count": 162,
+   "count": 12,
    "type": "VEC4"
   },
   {
    "bufferView": 1,
    "componentType": 5123,
-   "count": 960,
+   "count": 18,
    "type": "SCALAR"
   }
  ],
@@ -147,23 +151,41 @@
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 5832,
+   "byteLength": 432,
    "byteStride": 36,
    "target": 34962,
    "name": "BufferViewVertexND"
   },
   {
    "buffer": 0,
-   "byteOffset": 5832,
-   "byteLength": 1920,
+   "byteOffset": 432,
+   "byteLength": 36,
    "target": 34963,
    "name": "BufferViewIndex"
   }
  ],
  "buffers": [
   {
-   "byteLength": 7752,
+   "byteLength": 468,
    "uri": "smoke_light.bin"
   }
+ ],
+ "images": [
+  {
+   "uri": "SMOKE.PNG.DDS",
+   "extras": "ASOBO_image_converted_meta"
+  }
+ ],
+ "textures": [
+  {
+   "extensions": {
+    "MSFT_texture_dds": {
+     "source": 0
+    }
+   }
+  }
+ ],
+ "extensionsRequired": [
+  "MSFT_texture_dds"
  ]
 }

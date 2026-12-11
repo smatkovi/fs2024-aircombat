@@ -13,11 +13,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.argv[2] || path.join(ROOT, 'build', 'aircombat-effects');
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 // ---- geometry --------------------------------------------------------------
 
@@ -51,6 +52,91 @@ function icosphere(r, n = 1, stretch = [1, 1, 1]) {
   return { pos, nor, idx: f.flat() };
 }
 
+// Three crossed squares (the XY, YZ and XZ planes) with UVs: with a soft
+// round alpha texture this reads as a puff from every direction.  stretch
+// scales the axes (the tracer is long along Z).
+function crossQuads(r, stretch = [1, 1, 1]) {
+  const pos = [], nor = [], uv = [], idx = [];
+  const planes = [
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]], // XY plane, normal Z
+    [[0, 0, 1], [0, 1, 0], [1, 0, 0]], // ZY plane, normal X
+    [[1, 0, 0], [0, 0, 1], [0, 1, 0]], // XZ plane, normal Y
+  ];
+  for (const [a, b, n] of planes) {
+    const base = pos.length;
+    for (const [s, t] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      pos.push([0, 1, 2].map((k) => (a[k] * s + b[k] * t) * r * stretch[k]));
+      nor.push(n);
+      uv.push([(s + 1) / 2, (1 - t) / 2]);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return { pos, nor, uv, idx };
+}
+
+// ---- textures -------------------------------------------------------------
+
+// value noise for a cloudy look
+function noise2(seed) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), a | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const G = 16, grid = Array.from({ length: G * G }, rnd);
+  const at = (x, y) => grid[((y % G) + G) % G * G + ((x % G) + G) % G];
+  return (u, v) => {
+    const x = u * G, y = v * G, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a0 = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+    const a1 = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+    return a0 + (a1 - a0) * sy;
+  };
+}
+
+// RGBA bytes, size x size: a soft round blob.  kind: 'smoke' | 'fire' | 'tracer'
+function blob(size, kind, seed) {
+  const n1 = noise2(seed), n2 = noise2(seed + 7);
+  const px = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size, v = (y + 0.5) / size;
+      const dx = u - 0.5, dy = v - 0.5;
+      const r = Math.hypot(dx, dy) * 2; // 0 centre .. 1 edge
+      const cloud = 0.6 * n1(u, v) + 0.4 * n2(u * 2, v * 2);
+      let a, c = [255, 255, 255];
+      if (kind === 'tracer') {
+        // hot core, soft glow, sharp along the streak (U across, V along)
+        const across = Math.abs(dx) * 2, along = Math.abs(dy) * 2;
+        a = Math.max(0, 1 - across * 1.7) ** 1.4 * Math.max(0, 1 - along ** 4);
+        c = [255, Math.round(200 + 55 * (1 - across)), Math.round(120 + 135 * Math.max(0, 1 - across * 3))];
+      } else {
+        const edge = Math.max(0, 1 - r) ** 1.3;
+        a = Math.min(1, edge * (0.55 + 0.9 * cloud));
+        if (kind === 'fire') c = [255, Math.round(90 + 150 * Math.max(0, 1 - r * 1.8)), Math.round(20 + 80 * Math.max(0, 1 - r * 3))];
+        else { const g = Math.round(200 + 55 * cloud); c = [g, g, g]; }
+      }
+      const o = (y * size + x) * 4;
+      px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = Math.round(255 * Math.max(0, Math.min(1, a)));
+    }
+  }
+  return px;
+}
+
+// DXT5 DDS with mipmaps plus the .json MSFS keeps beside each texture
+function writeDds(dir, name, size, rgba) {
+  fs.mkdirSync(dir, { recursive: true });
+  const raw = path.join(dir, `${name}.rgba`);
+  fs.writeFileSync(raw, rgba);
+  try {
+    execFileSync('magick', ['-size', `${size}x${size}`, '-depth', '8', `rgba:${raw}`,
+      '-define', 'dds:compression=dxt5', '-define', 'dds:mipmaps=8', path.join(dir, name)]);
+  } finally {
+    fs.rmSync(raw, { force: true });
+  }
+  fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({
+    Version: 2, SourceFileDate: Math.round((Date.now() / 1000 + 11644473600) * 1e7),
+    Flags: ['FL_BITMAP_COMPRESSION', 'FL_BITMAP_MIPMAP', 'FL_BITMAP_QUALITY_HIGH'],
+  }));
+}
+
 // ---- MSFS-optimised glTF ---------------------------------------------------
 
 function half(x) {
@@ -64,7 +150,7 @@ function half(x) {
   return sign | (exp << 10) | (mant >> 13);
 }
 
-function gltf(name, mesh, material) {
+function gltf(name, mesh, material, texture = null) {
   const n = mesh.pos.length;
   const STRIDE = 36;
   const vb = Buffer.alloc(n * STRIDE);
@@ -80,8 +166,10 @@ function gltf(name, mesh, material) {
     const b = (v) => Math.max(-127, Math.min(127, Math.round(v * 127)));
     vb.writeInt8(b(t[0]), o + 12); vb.writeInt8(b(t[1]), o + 13); vb.writeInt8(b(t[2]), o + 14); vb.writeInt8(127, o + 15);
     vb.writeInt8(b(nx), o + 16); vb.writeInt8(b(ny), o + 17); vb.writeInt8(b(nz), o + 18); vb.writeInt8(0, o + 19);
-    // TEXCOORD_0, TEXCOORD_1 = 0 (f16), COLOR_0 = white (f16 x4)
-    for (let k = 0; k < 4; k++) vb.writeUInt16LE(0, o + 20 + 2 * k);
+    // TEXCOORD_0 (f16), TEXCOORD_1 = 0, COLOR_0 = white (f16 x4)
+    const [tu, tv] = mesh.uv ? mesh.uv[i] : [0, 0];
+    vb.writeUInt16LE(half(tu), o + 20); vb.writeUInt16LE(half(tv), o + 22);
+    vb.writeUInt16LE(0, o + 24); vb.writeUInt16LE(0, o + 26);
     for (let k = 0; k < 4; k++) vb.writeUInt16LE(half(1), o + 28 + 2 * k);
   }
   const ib = Buffer.alloc(mesh.idx.length * 2);
@@ -122,32 +210,39 @@ function gltf(name, mesh, material) {
     ],
     buffers: [{ byteLength: bin.length, uri: `${name}.bin` }],
   };
+  if (texture) {
+    g.images = [{ uri: texture, extras: 'ASOBO_image_converted_meta' }];
+    g.textures = [{ extensions: { MSFT_texture_dds: { source: 0 } } }];
+    g.extensionsUsed.push('MSFT_texture_dds');
+    g.extensionsRequired = ['MSFT_texture_dds'];
+  }
   return { json: JSON.stringify(g, null, 1), bin };
 }
 
 // ---- SimObjects ------------------------------------------------------------
 
-// glTF: +Y up, +Z forward.  The tracer is a thin streak along Z.
+// glTF: +Y up, +Z forward.  The tracer is a streak along Z.
+const tex = { baseColorTexture: { index: 0 } };
 const OBJECTS = [
   {
-    id: 'tracer', title: 'aircombat tracer',
-    mesh: icosphere(1, 1, [0.12, 0.12, 3.0]),
-    material: { name: 'tracer', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [1, 0.8, 0.35, 1], metallicFactor: 0, roughnessFactor: 1 }, emissiveFactor: [1, 0.65, 0.2] },
+    id: 'tracer', title: 'aircombat tracer', texture: 'TRACER.PNG.DDS', tex: 'tracer',
+    mesh: crossQuads(1, [0.25, 0.25, 3.0]),
+    material: { name: 'tracer', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [1, 0.85, 0.5, 1], metallicFactor: 0, roughnessFactor: 1 }, emissiveTexture: { index: 0 }, emissiveFactor: [1, 0.7, 0.3] },
   },
   {
-    id: 'smoke_light', title: 'aircombat smoke light',
-    mesh: icosphere(2.5, 2),
-    material: { name: 'smoke_light', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.75, 0.75, 0.75, 0.45], metallicFactor: 0, roughnessFactor: 1 } },
+    id: 'smoke_light', title: 'aircombat smoke light', texture: 'SMOKE.PNG.DDS', tex: 'smoke',
+    mesh: crossQuads(3),
+    material: { name: 'smoke_light', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [0.85, 0.85, 0.85, 0.55], metallicFactor: 0, roughnessFactor: 1 } },
   },
   {
-    id: 'smoke_dark', title: 'aircombat smoke dark',
-    mesh: icosphere(3.5, 2),
-    material: { name: 'smoke_dark', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [0.08, 0.08, 0.08, 0.6], metallicFactor: 0, roughnessFactor: 1 } },
+    id: 'smoke_dark', title: 'aircombat smoke dark', texture: 'SMOKE.PNG.DDS', tex: 'smoke',
+    mesh: crossQuads(4.5),
+    material: { name: 'smoke_dark', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [0.1, 0.1, 0.1, 0.75], metallicFactor: 0, roughnessFactor: 1 } },
   },
   {
-    id: 'fire', title: 'aircombat fire',
-    mesh: icosphere(1.8, 2),
-    material: { name: 'fire', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { baseColorFactor: [1, 0.45, 0.05, 0.85], metallicFactor: 0, roughnessFactor: 1 }, emissiveFactor: [1, 0.4, 0.05] },
+    id: 'fire', title: 'aircombat fire', texture: 'FIRE.PNG.DDS', tex: 'fire',
+    mesh: crossQuads(2.2),
+    material: { name: 'fire', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [1, 1, 1, 0.9], metallicFactor: 0, roughnessFactor: 1 }, emissiveTexture: { index: 0 }, emissiveFactor: [1, 0.8, 0.5] },
   },
 ];
 
@@ -215,7 +310,9 @@ export function build(out = OUT) {
     fs.writeFileSync(path.join(dir, 'sim.cfg'), simCfg(o.title));
     fs.writeFileSync(path.join(dir, 'model', 'model.cfg'), `[MODELS]\nnormal = ${o.id}.xml\n`);
     fs.writeFileSync(path.join(dir, 'model', `${o.id}.xml`), modelXml(o.id));
-    const g = gltf(o.id, o.mesh, o.material);
+    writeDds(path.join(dir, 'texture'), o.texture, 128, blob(128, o.tex, o.id.length * 31 + 5));
+    fs.writeFileSync(path.join(dir, 'texture', 'texture.cfg'), '[fltsim]\n');
+    const g = gltf(o.id, o.mesh, o.material, o.texture);
     fs.writeFileSync(path.join(dir, 'model', `${o.id}.gltf`), g.json);
     fs.writeFileSync(path.join(dir, 'model', `${o.id}.bin`), g.bin);
   }
