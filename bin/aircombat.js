@@ -72,7 +72,7 @@ function parseArgs(argv) {
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) opt[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl', 'community', 'panel-port', 'seconds', 'usercfg', 'steps', 'hold'].includes(k)) opt[k] = argv[++i];
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl', 'community', 'panel-port', 'seconds', 'usercfg', 'steps', 'hold', 'model'].includes(k)) opt[k] = argv[++i];
       else opt[k] = true;
     } else pos.push(a);
   }
@@ -309,8 +309,11 @@ async function main() {
     g.playerTitle = await sim.playerTitle();
     g.catalog = await sim.listAircraft();
     g.scenario = { era: 'ww2' };
-    const m = g.pickModel(g.enemyModelKey('fighter'));
-    const steps = (opt.steps ? String(opt.steps).split(',') : ['1', '2', '3', '4', '5', '6', '8', '10', '12']).map(Number);
+    // --model <regex>: test another installed model (e.g. --model "BF 109")
+    const m = opt.model ? g.catalog.filter((c) => new RegExp(opt.model, 'i').test(c.title)).sort((a, b) => a.title.length - b.title.length)[0]
+      : g.pickModel(g.enemyModelKey('fighter'));
+    if (!m) { console.error(`no installed aircraft matches ${opt.model}`); process.exit(2); }
+    const steps = (opt.steps ? String(opt.steps).split(',') : ['0.2', '0.4', '0.6', '0.8', '1', '1.5', '2', '3', '5', '8', '10']).map(Number);
     const hold = Number(opt.hold || 10);
     let last = null, obj = null, dist = 0, frame = null;
     sim.onPlayer = (s) => {
@@ -337,7 +340,7 @@ async function main() {
     for (const km of steps) {
       dist = km * 1000;
       console.log(`${km} km`);
-      audio.say(`${km} kilometers.`, { urgent: true });
+      audio.say(km < 1 ? `${Math.round(km * 1000)} meters.` : `${km} kilometers.`, { urgent: true });
       await new Promise((r) => setTimeout(r, hold * 1000));
     }
     const o = obj;
