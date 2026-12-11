@@ -107,6 +107,7 @@ options for play:
   --enemies N                  N extra enemy fighters
   --god                        you can't be hurt
   --loop                       restart the scenario after it ends
+  --passive                    lightweight traffic models for the enemies (drawn less far)
   --no-voice  --no-failures  --no-aimtone  --no-stall  --no-effects  --no-hud
   --fake (no sim, bot pilot)
 
@@ -175,6 +176,7 @@ async function main() {
   if (opt['no-traffic']) cfg.traffic = false;
   if (opt['no-dots']) cfg.dots = false;
   if (opt.dots) cfg.dots = true;
+  if (opt.passive) cfg.passiveModels = true;
 
   if (cmd === 'help' || opt.help) return usage();
 

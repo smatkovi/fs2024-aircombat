@@ -138,9 +138,19 @@ export class Game {
     const pick = (re) => {
       let hits = cat.filter((c) => re.test(c.title));
       if (!hits.length) return null;
-      // "Passive" variants are the sim's own lightweight AI models
+      // Full models first: the sim draws them farther (range test 2026-12-11,
+      // object LoD 4: full Asobo P-51 up to 2 km, its "Passive" traffic
+      // variant and the FlyingIron Bf 109 up to 1.5 km).  The lightweight
+      // "Passive" variants only when asked for (cfg.passiveModels) or when
+      // nothing else matches.
       const passive = hits.filter((c) => /passive/i.test(c.title));
-      if (passive.length) hits = passive;
+      const full = hits.filter((c) => !/passive/i.test(c.title));
+      if (this.cfg.passiveModels && passive.length) hits = passive;
+      else if (full.length) {
+        // the base title with the livery the catalogue gives it (rendered in the range test)
+        const shortest = Math.min(...full.map((c) => c.title.length));
+        return full.find((c) => c.title.length === shortest);
+      }
       if (this.cfg.liveryTitles) return hits[Math.floor(Math.random() * hits.length)];
       // MSFS 2024 creates but does not draw aircraft spawned by a livery
       // variant's title ("... Passive Voodoo", "BF 109G-6 'Yellow 6'"); the
