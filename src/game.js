@@ -23,6 +23,7 @@ export const MODELS = {
 // titles the patterns above would catch by mistake
 const NOT_COMBAT = /(Citation|A-?10|Thunderbolt II|SF50|Wolverine|Texan 2|E190|1900|Bonanza)/i;
 const START_AGL = 30; // m above the ground before a fight starts (was 300: low flyers saw no fight)
+const HIT_SHOW = 30; // seconds a hit or kill message stays up
 const REARM_TIME = 15; // seconds from empty to full when standing on a runway
 const REPAIR_TIME = 40; // extra seconds for repairing a wreck (scaled by the damage)
 // player aircraft that fly for the Axis (enemies are then Allied)
@@ -506,7 +507,7 @@ export class Game {
   noteHit(victim, killed) {
     const now = performance.now() / 1000;
     const same = this.hitMsg && this.hitMsg.victim === victim && now < this.hitMsg.until + 1;
-    this.hitMsg = { victim, killed, n: killed ? 0 : (same ? this.hitMsg.n : 0) + 1, until: now + (killed ? 2.5 : 1.5) };
+    this.hitMsg = { victim, killed, n: killed ? 0 : (same ? this.hitMsg.n : 0) + 1, until: now + HIT_SHOW };
   }
 
   hitText() {
