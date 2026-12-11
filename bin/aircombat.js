@@ -313,6 +313,16 @@ async function main() {
     // the four effect objects in a row 80 m in front of you, 15 s
     const { LocalFrame, bodyAxes, D2R, madd } = await import('../src/math.js');
     const { EFFECT_TITLES } = await import('../src/effects.js');
+    // copy all terminal output (including SimConnect exceptions) to a log file
+    const logDir = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aircombat');
+    fs.mkdirSync(logDir, { recursive: true });
+    const logFile = path.join(logDir, 'effecttest.log');
+    fs.writeFileSync(logFile, `# aircombat effecttest - ${new Date().toISOString()}\n`);
+    for (const k of ['log', 'error', 'warn']) {
+      const orig = console[k].bind(console);
+      console[k] = (...a) => { orig(...a); try { fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${a.map(String).join(' ')}\n`); } catch { /* ignore */ } };
+    }
+    console.log(`log file: ${logFile}`);
     const sim = await connectSim(cfg, opt);
     const audio = new Audio({ volume: cfg.volume, voice: cfg.voice });
     audio.start();
