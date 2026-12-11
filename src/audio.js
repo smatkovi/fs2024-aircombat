@@ -1,9 +1,48 @@
 // Sound: a small software mixer streaming raw PCM into pw-play.  All
 // effects are synthesised at start-up, so the repo ships no audio files.
 // Voice call-outs go through espeak-ng.
+// Windows: one PowerShell process plays the effects as WAV files
+// (System.Media.SoundPlayer, one at a time) and speaks the call-outs
+// (System.Speech); the continuous tones (aim, growl, warnings) are not
+// played there yet.
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { rng } from './math.js';
+
+const WIN = process.platform === 'win32';
+const WIN_PLAYER = `
+Add-Type -AssemblyName System.Speech
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$players = @{}
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($line -eq $null) { break }
+  try {
+    if ($line.StartsWith('play ')) {
+      $f = $line.Substring(5)
+      if (-not $players.ContainsKey($f)) { $players[$f] = New-Object System.Media.SoundPlayer $f; $players[$f].Load() }
+      $players[$f].Play()
+    } elseif ($line.StartsWith('say ')) {
+      $synth.SpeakAsyncCancelAll()
+      [void]$synth.SpeakAsync($line.Substring(4))
+    }
+  } catch { }
+}
+`;
+
+// 16-bit mono WAV of a float buffer
+function wav(buf, gain) {
+  const n = buf.length, out = Buffer.alloc(44 + n * 2);
+  out.write('RIFF', 0); out.writeUInt32LE(36 + n * 2, 4); out.write('WAVE', 8);
+  out.write('fmt ', 12); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22);
+  out.writeUInt32LE(RATE, 24); out.writeUInt32LE(RATE * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
+  out.write('data', 36); out.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) out.writeInt16LE(Math.round(Math.tanh(buf[i] * gain) * 32000), 44 + i * 2);
+  return out;
+}
 
 const RATE = 48000;
 
@@ -76,6 +115,7 @@ export class Audio {
 
   start() {
     if (!this.enabled) return;
+    if (WIN) return this.startWindows();
     this.proc = spawn('pw-play', ['-a', '--format', 's16', '--rate', String(RATE), '--channels', '1', '--latency', '20ms', '--media-role', 'Game', '-'], { stdio: ['pipe', 'ignore', 'ignore'] });
     this.proc.on('error', (e) => { console.error('audio: pw-play failed:', e.message); this.enabled = false; });
     this.proc.stdin.on('error', () => {});
@@ -84,7 +124,22 @@ export class Audio {
     this.timer = setInterval(() => this.pump(), 10);
   }
 
+  startWindows() {
+    const dir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'aircombat', 'sounds');
+    fs.mkdirSync(dir, { recursive: true });
+    this.files = {};
+    for (const [name, buf] of Object.entries(this.sounds)) {
+      const f = path.join(dir, `${name}.wav`);
+      fs.writeFileSync(f, wav(buf, this.volume));
+      this.files[name] = f;
+    }
+    this.win = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', WIN_PLAYER], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    this.win.on('error', (e) => { console.error('audio: powershell failed:', e.message); this.win = null; });
+    this.win.stdin.on('error', () => {});
+  }
+
   stop() {
+    if (this.win) { this.win.stdin.end(); this.win = null; }
     clearInterval(this.timer);
     if (this.proc) this.proc.stdin.end();
     this.proc = null;
@@ -92,6 +147,7 @@ export class Audio {
 
   play(name, gain = 1) {
     if (!this.enabled) return;
+    if (WIN) { if (this.win && this.files?.[name]) this.win.stdin.write(`play ${this.files[name]}\n`); return; }
     const buf = this.sounds[name];
     if (buf) this.playing.push({ buf, pos: 0, gain });
   }
@@ -103,6 +159,7 @@ export class Audio {
     const now = Date.now();
     if (!urgent && now - this.lastVoice < 1500) return;
     this.lastVoice = now;
+    if (WIN) { if (this.win) this.win.stdin.write(`say ${text.replace(/[\r\n]/g, ' ')}\n`); return; }
     const p = spawn('espeak-ng', ['-v', 'en-us', '-s', '175', '-a', '120', text], { stdio: 'ignore' });
     p.on('error', () => { this.voiceOn = false; });
   }

@@ -1,15 +1,40 @@
 # fs2024-aircombat
 
-Air combat for Microsoft Flight Simulator 2024, WW2 and jets.  The sim has no
-weapons or damage, so this adds them from the outside: a small Node.js
-program talks to the sim over SimConnect, spawns enemy aircraft around you,
-flies them with its own flight model and combat AI, simulates guns, infrared
-missiles and flares, and turns hits on you into sim failures.  You fly your
-own aircraft as usual.
+Air combat for Microsoft Flight Simulator 2024: WW2 and jet dogfights against
+computer-flown aircraft, with guns, IR missiles, flares, damage, tracers and
+smoke.  A small program next to the sim does the fighting over SimConnect;
+you fly your own aircraft as usual.  Windows and Linux (Steam + Proton).
 
-It was written for MSFS 2024 running under Proton on Linux (SimConnect over
-TCP, sound through PipeWire, joystick read from `/dev/input/js0`), but the
-SimConnect part is plain TCP and should work against the sim on Windows too.
+## Install
+
+Download the archive for your system from
+[Releases](https://github.com/smatkovi/fs2024-aircombat/releases) and unpack it
+anywhere.  Close the sim first.
+
+**Windows:** double-click `Install into the sim.cmd`, then
+`Start aircombat.cmd` (leave its window open while you fly).
+
+**Linux:** in the unpacked folder run `./install.sh` (adds the
+`aircombat` command), then `aircombat` (leave it running while you fly).
+
+Nothing else is needed: the archives bring their own Node.js.
+
+## Play
+
+1. Start the sim, begin a free flight in a fighter and take off.
+2. Open the **aircombat** panel from the toolbar at the top: pick a scenario,
+   your side and the enemies (1-40 each), press **START**.  The fight
+   appears around you once you are 300 m up and faster than 200 km/h.
+3. Joystick button 1 fires the guns, 2 a missile (jets), 3 flares.
+4. Out of ammunition or damaged?  Land, stop on a runway: the ground crew
+   rearms and repairs you.
+
+The panel also sets the **view distance** for aircraft beyond the sim's own
+menu (applies after the next sim start).
+
+> The toolbar button needs a panel definition the sim's SDK has to compile
+> once (`panel/README.md`); until a release includes it, start fights from
+> the terminal: `aircombat play ww2-3v3` (`aircombat list` shows all).
 
 ## What you get
 
@@ -73,21 +98,32 @@ MG 151 + 2 x 13 mm MG 131; Fw 190 A: 4 x 20 mm + 2 x 13 mm; Me 262: 4 x
 If nothing fitting is installed you fight copies of your own
 aircraft.  Pin models in the config with `"models"`.
 
-## Setup
+## From source
 
-Needs Node.js 18+, `pw-play` (PipeWire), optionally `espeak-ng` and `xinput`.
+Needs Node.js 18+; on Linux also `pw-play` (PipeWire), optionally
+`espeak-ng` and `xinput`; ImageMagick (`magick`) to build the sim package.
 
 ```sh
 git clone https://github.com/smatkovi/fs2024-aircombat
 cd fs2024-aircombat
 npm install
+node bin/aircombat.js install     # sim closed
+node bin/aircombat.js             # = serve, for the panel
 ```
+
+`node tools/release.js` builds the release archives into `dist/`.
+
+On Windows the controls come through SimConnect (`"simBind"` in the config,
+e.g. `"joystick:0:button:0"`), sound effects play through
+`System.Media.SoundPlayer` and the voice through Windows speech; the
+continuous tones (aim, missile growl, warnings) are Linux-only for now.
 
 SimConnect must listen on TCP.  Nothing to configure under Proton: Wine
 cannot bind the static port 500 from `SimConnect.xml` (ports below 1024
 need root), but the sim also opens dynamic loopback ports, and aircombat
-finds them on the wineserver (`ss -ltnp`) and connects there.  On Windows or
-with a static port above 1024, set `"port"` in the config.
+finds them on the wineserver (`ss -ltnp`) and connects there.  On Windows it
+finds the sim by itself (named pipe or registry); set `"port"` in the config
+only to force a fixed TCP port.
 
 ## The toolbar panel
 

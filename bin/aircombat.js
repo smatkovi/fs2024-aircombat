@@ -42,18 +42,27 @@ const DEFAULTS = {
     restart: { buttons: [], keys: [110] },
     end: { buttons: [], keys: [115] },
   },
+  // Windows (or "input": "sim"): the same controls as SimConnect input
+  // definitions, e.g. "joystick:0:button:0" or "Shift+F"
+  simBind: {
+    guns: ['joystick:0:button:0'],
+    missile: ['joystick:0:button:1'],
+    flares: ['joystick:0:button:2'],
+  },
   wingmen: undefined, // number of wingmen (default: what the scenario says)
   extraEnemies: 0,
   wingmanSkill: 'veteran',
   models: {}, // e.g. { "ww2_fighter": "P-51D", "jet_fighter": "F/A-18E" }
 };
 
-const CFG_PATH = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'aircombat', 'config.json');
+const CFG_PATH = process.platform === 'win32'
+  ? path.join(process.env.APPDATA || os.homedir(), 'aircombat', 'config.json')
+  : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'aircombat', 'config.json');
 
 function loadConfig() {
   let user = {};
   if (fs.existsSync(CFG_PATH)) user = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
-  return { ...DEFAULTS, ...user, bind: { ...DEFAULTS.bind, ...(user.bind || {}) }, signs: { ...DEFAULTS.signs, ...(user.signs || {}) } };
+  return { ...DEFAULTS, ...user, bind: { ...DEFAULTS.bind, ...(user.bind || {}) }, simBind: { ...DEFAULTS.simBind, ...(user.simBind || {}) }, signs: { ...DEFAULTS.signs, ...(user.signs || {}) }, portSet: user.port != null };
 }
 
 function parseArgs(argv) {
@@ -63,7 +72,7 @@ function parseArgs(argv) {
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split('=');
       if (v !== undefined) opt[k] = v;
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl'].includes(k)) opt[k] = argv[++i];
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--') && ['skill', 'host', 'port', 'joystick', 'volume', 'toughness', 'wingmen', 'enemies', 'start-agl', 'community', 'panel-port', 'seconds', 'usercfg'].includes(k)) opt[k] = argv[++i];
       else opt[k] = true;
     } else pos.push(a);
   }
@@ -110,7 +119,7 @@ async function connectSim(cfg, opt) {
     return new FakeSim({ era: sc?.era || 'ww2', signs: cfg.signs });
   }
   const { Sim } = await import('../src/sim.js');
-  const sim = new Sim({ host: cfg.host, port: Number(cfg.port), signs: cfg.signs });
+  const sim = new Sim({ host: cfg.host, port: Number(cfg.port), fixedPort: !!cfg.portSet, signs: cfg.signs });
   try {
     const o = await sim.connect();
     console.log(`connected to ${o.applicationName} on ${cfg.host}:${sim.port} (${sim.protocol})`);
@@ -129,7 +138,7 @@ async function openSim(cfg, opt) {
     return new FakeSim({ era: 'ww2', signs: cfg.signs });
   }
   const { Sim } = await import('../src/sim.js');
-  const sim = new Sim({ host: cfg.host, port: Number(cfg.port), signs: cfg.signs, log: () => {} });
+  const sim = new Sim({ host: cfg.host, port: Number(cfg.port), fixedPort: !!cfg.portSet, signs: cfg.signs, log: () => {} });
   await sim.connect();
   return sim;
 }
@@ -148,6 +157,7 @@ async function main() {
   const cmd = pos[0] || 'serve';
   const cfg = loadConfig();
   for (const k of ['skill', 'host', 'port', 'joystick']) if (opt[k]) cfg[k] = opt[k];
+  if (opt.port) cfg.portSet = true;
   if (opt.volume) cfg.volume = Number(opt.volume);
   if (opt.wingmen !== undefined) cfg.wingmen = Number(opt.wingmen);
   if (opt.enemies !== undefined) cfg.extraEnemies = Number(opt.enemies);
@@ -354,7 +364,10 @@ async function main() {
 
   if (cmd === 'install' || cmd === 'install-effects') {
     // build the package (effects + toolbar panel) and put it into Community
-    const { build, PANEL_BUILT } = await import('../tools/build-effects.js');
+    const { fileURLToPath } = await import('node:url');
+    const prebuiltPkg = fs.existsSync(new URL('../sim-package/aircombat', import.meta.url));
+    const { build, PANEL_BUILT: panelInSource } = prebuiltPkg ? { build: null, PANEL_BUILT: false } : await import('../tools/build-effects.js');
+    const PANEL_BUILT = prebuiltPkg ? fs.existsSync(new URL('../sim-package/aircombat/InGamePanels', import.meta.url)) : panelInSource;
     const { communityDir, simRunning } = await import('../src/platform.js');
     const community = opt.community || communityDir();
     if (!community) {
@@ -365,7 +378,9 @@ async function main() {
       console.error('the sim is running: replacing the package now breaks the loaded one (UNRECOGNIZED_ID). Close the sim first (or --force).');
       process.exit(1);
     }
-    const pkg = build();
+    // a release ships the package ready-made (no ImageMagick needed)
+    const prebuilt = new URL('../sim-package/aircombat', import.meta.url);
+    const pkg = fs.existsSync(prebuilt) ? fileURLToPath(prebuilt) : build();
     fs.rmSync(path.join(community, 'aircombat-effects'), { recursive: true, force: true }); // the old name
     const dest = path.join(community, 'aircombat');
     fs.rmSync(dest, { recursive: true, force: true });
@@ -515,6 +530,7 @@ async function main() {
     audio.start();
     const input = new Input(cfg);
     input.start();
+    input.attachSim(sim);
     // show every recognised control once per press, so a wrong binding is obvious
     input.on('down', (a) => log(`[${a}]`));
     input.on('raw', (e) => toFile(`raw ${e.kind} ${e.n} ${e.down ? 'down' : 'up'}`));

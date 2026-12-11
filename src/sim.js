@@ -35,6 +35,7 @@ const SYS = { PAUSE: 900, SIMSTOP: 901, SIMSTART: 902 };
 // Loopback TCP ports wineserver listens on (the sim's dynamic SimConnect
 // ports live there); loopback first.
 export function wineServerPorts() {
+  if (process.platform !== 'linux') return [];
   let out = '';
   try {
     out = execFileSync('ss', ['-ltnpH'], { encoding: 'utf8' });
@@ -52,9 +53,10 @@ export function wineServerPorts() {
 }
 
 export class Sim {
-  constructor({ host = '127.0.0.1', port = 500, signs = { pitch: -1, bank: -1 }, log = console.log } = {}) {
+  constructor({ host = '127.0.0.1', port = 500, fixedPort = false, signs = { pitch: -1, bank: -1 }, log = console.log } = {}) {
     this.host = host;
     this.port = port;
+    this.fixedPort = fixedPort; // only this port (no Windows auto-discovery)
     this.signs = signs;
     this.log = log;
     this.h = null;
@@ -85,11 +87,33 @@ export class Sim {
     throw new Error('protocol not accepted');
   }
 
+  // Windows: let node-simconnect find the sim itself (named pipe or the
+  // port the sim puts into the registry).
+  async openAuto() {
+    const timeout = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms));
+    for (const [name, proto] of [['SunRise', Protocol.SunRise], ['KittyHawk', Protocol.KittyHawk]]) {
+      try {
+        const res = await Promise.race([open('aircombat', proto), timeout(4000)]);
+        this.protocol = name;
+        return res;
+      } catch (e) {
+        if (/timeout|ENOENT|ECONNREFUSED|Could not find/.test(e.message)) throw e;
+      }
+    }
+    throw new Error('protocol not accepted');
+  }
+
   async connect() {
+    let res, lastErr;
+    if (process.platform === 'win32' && !this.fixedPort) {
+      try {
+        res = await this.openAuto();
+        this.port = 'auto';
+      } catch (e) { lastErr = e; }
+    }
     // Under Wine the sim cannot bind the static port 500 (< 1024), but it
     // also opens dynamic ports: find those on the wineserver and try them.
-    const ports = [this.port, ...wineServerPorts().filter((p) => p !== this.port)];
-    let res, lastErr;
+    const ports = res ? [] : [this.port, ...wineServerPorts().filter((p) => p !== this.port)];
     for (const port of ports) {
       try {
         res = await this.openAt(port);
@@ -145,6 +169,8 @@ export class Sim {
     h.subscribeToSystemEvent(SYS.SIMSTART, 'SimStart');
 
     h.on('event', (e) => {
+      const inp = this.inputEvents?.get(e.clientEventId);
+      if (inp) { this.inputCb?.(inp[0], inp[1], inp[2]); return; }
       if (e.clientEventId === SYS.PAUSE) this.paused = e.data !== 0;
       // the flight ended (back to the menu); onFlightEnd if set, else onStop
       if (e.clientEventId === SYS.SIMSTOP) (this.onFlightEnd || this.onStop)();
@@ -337,6 +363,30 @@ export class Sim {
   repairAll() {
     for (const f of [...this.failures]) this.setFailure(f, false);
     try { this.smoke(USER, false); } catch { /* ignore */ }
+  }
+
+  // Controls through the sim (Windows; or "input": "sim" in the config):
+  // bindings { action: ['joystick:0:button:0', 'Shift+F', ...] } call
+  // cb(action, down).  Not maskable, so the sim still sees them too.
+  mapInputs(bindings, cb) {
+    const h = this.h, GROUP = 7;
+    let id = 700;
+    this.inputEvents = new Map();
+    for (const [action, defs] of Object.entries(bindings || {})) {
+      for (const def of defs || []) {
+        const down = id++, up = id++;
+        try {
+          h.mapClientEventToSimEvent(down);
+          h.mapClientEventToSimEvent(up);
+          this.track(h.mapInputEventToClientEvent(GROUP, def, down, 0, up, 0, false), `input ${action} ${def}`);
+          this.inputEvents.set(down, [action, true, def]);
+          this.inputEvents.set(up, [action, false, def]);
+        } catch (e) { this.log(`input ${def}: ${e.message}`); }
+      }
+    }
+    h.setInputGroupPriority(GROUP, PRIORITY_HIGHEST);
+    h.setInputGroupState(GROUP, true);
+    this.inputCb = cb;
   }
 
   // All aircraft within radius (m), the user and our own objects included.

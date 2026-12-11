@@ -172,6 +172,7 @@ export class PanelServer {
     this.game = game;
     sim.onFlightEnd = () => { this.log('flight ended'); game.stop(); this.hud = {}; };
     sim.onQuit = () => this.detach();
+    this.input.attachSim?.(sim);
     await game.init();
     this.log(`connected to the sim; aircraft: ${game.playerTitle || '?'}`);
     this.broadcast(this.info());

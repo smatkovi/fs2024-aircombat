@@ -1,6 +1,7 @@
-// Controls without touching the sim: joystick buttons straight from the
-// Linux joystick device, keys from X11 raw events (xinput, nothing grabbed,
-// so the sim still sees the keys too).
+// Controls.  Linux: joystick buttons straight from the joystick device,
+// keys from X11 raw events (xinput, nothing grabbed, so the sim still sees
+// the keys too).  Windows (or "input": "sim"): buttons and keys through
+// SimConnect input events once a sim is attached (cfg.simBind).
 
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -16,9 +17,23 @@ export class Input extends EventEmitter {
     this.cfg = cfg;
     this.held = new Set();
     this.procs = [];
+    this.viaSim = (cfg.input || (process.platform === 'win32' ? 'sim' : 'linux')) === 'sim';
+  }
+
+  // Map the controls in the sim (Windows); call again after a reconnect.
+  attachSim(sim) {
+    if (!this.viaSim || !sim.mapInputs) return;
+    this.held.clear();
+    sim.mapInputs(this.cfg.simBind || {}, (action, down, def) => {
+      this.emit('raw', { kind: 'sim', n: def, down });
+      const id = `sim:${action}:${def}`;
+      if (down && !this.held.has(id)) { this.held.add(id); this.emit('down', action); }
+      else if (!down && this.held.has(id)) { this.held.delete(id); this.emit('up', action); }
+    });
   }
 
   start() {
+    if (this.viaSim) return;
     const js = this.cfg.joystick;
     if (js && fs.existsSync(js)) this.openJoystick(js);
     else if (js) console.error(`input: ${js} not found, joystick buttons disabled`);
@@ -102,6 +117,7 @@ export class Input extends EventEmitter {
 
   isHeld(action) {
     const b = this.cfg.bind?.[action];
+    if (this.viaSim) return [...this.held].some((id) => id.startsWith(`sim:${action}:`));
     if (!b) return false;
     return (b.buttons || []).some((n) => this.held.has(`button${n}`)) || (b.keys || []).some((n) => this.held.has(`key${n}`));
   }
