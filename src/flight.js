@@ -24,6 +24,13 @@ export const TYPES = {
     engine: 'prop', power: 3.6e6, eta: 0.8, staticThrust: 50000, critAlt: 7000,
     maxG: 2.5, rollRate: 25 * D2R, vmin: 55, radius: 15, hp: 150,
   },
+  // Me 262: two Jumo 004 (8.8 kN each), no afterburner, fast but sluggish
+  ww2_jet: {
+    label: 'WW2 jet fighter',
+    mass: 6400, wing: 21.7, clmax: 1.3, cd0: 0.025, k: 0.075, clalpha: 4.8,
+    engine: 'jet', thrustMil: 17600, thrustAb: 17600,
+    maxG: 6.0, rollRate: 70 * D2R, vmin: 60, radius: 6, hp: 70,
+  },
   jet_fighter: {
     label: 'jet fighter',
     mass: 15000, wing: 38, clmax: 1.5, cd0: 0.022, k: 0.12, clalpha: 4.0,

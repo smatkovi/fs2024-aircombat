@@ -14,6 +14,10 @@ export const GUNS = {
   mixed4: { label: '2 x 20 mm + 2 x 13 mm', rps: 46, mv: 760, dmg: 3.2, ammo: 900, disp: 3.0e-3, k: 4.0e-4, range: 700, converge: 300 },
   // Bf 109 G-6: one 20 mm MG 151/20 through the hub + two 13 mm MG 131
   bf109g: { label: '20 mm MG 151 + 2 x 13 mm MG 131', rps: 42, mv: 750, dmg: 3.0, ammo: 800, disp: 2.5e-3, k: 4.0e-4, range: 700, converge: 300 },
+  // Fw 190 A-8: four 20 mm MG 151/20 in the wings and roots + two 13 mm MG 131
+  fw190a: { label: '4 x 20 mm MG 151 + 2 x 13 mm MG 131', rps: 72, mv: 760, dmg: 3.4, ammo: 1100, disp: 3.0e-3, k: 4.0e-4, range: 700, converge: 300 },
+  // Me 262 A-1a: four 30 mm MK 108 in the nose - slow, heavy shells, short range
+  mk108: { label: '4 x 30 mm MK 108', rps: 40, mv: 540, dmg: 8.0, ammo: 360, disp: 3.0e-3, k: 5.5e-4, range: 500, converge: 400 },
   // eight .303 machine guns or 2 x 20 mm + 4 x .303 (British fighters)
   brit: { label: '2 x 20 mm + 4 x .303', rps: 60, mv: 780, dmg: 2.2, ammo: 1500, disp: 3.0e-3, k: 4.2e-4, range: 650, converge: 250 },
   // six-barrel 20 mm rotary cannon (jet fighter)

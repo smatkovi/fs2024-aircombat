@@ -64,10 +64,13 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
 
 The enemy aircraft are models already installed in your sim, picked by name
 (`aircombat aircraft` shows the list and the choice).  In the WW2 scenarios
-the sides follow your aircraft: fly a Bf 109, Fw 190 or Zero and the enemies
+the sides follow your aircraft: fly a Bf 109, Fw 190, Me 262 or Zero and the enemies
 are Allied fighters (Spitfire, P-51, ...) and bombers; fly an Allied fighter
 and they are Axis.  Your guns match your aircraft too (Bf 109 G: 20 mm
-MG 151 + 2 x 13 mm MG 131; P-51: 6 x .50; Spitfire: 2 x 20 mm + 4 x .303).  If nothing fitting is installed you fight copies of your own
+MG 151 + 2 x 13 mm MG 131; Fw 190 A: 4 x 20 mm + 2 x 13 mm; Me 262: 4 x
+30 mm MK 108 - few, slow, heavy shells; P-51: 6 x .50; Spitfire: 2 x 20 mm
++ 4 x .303).  Wingmen of a Me 262 fly a jet flight model so they keep up.
+If nothing fitting is installed you fight copies of your own
 aircraft.  Pin models in the config with `"models"`.
 
 ## Setup

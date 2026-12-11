@@ -210,7 +210,7 @@ function spawnOne(world, scenario, player, e, side, idx, opts) {
     const v = e.kt * 0.514444;
     vel = [Math.sin(h) * v, Math.cos(h) * v, 0];
   }
-  const type = e.role === 'bomber' ? era.bomber : era.fighter;
+  const type = e.role === 'bomber' ? era.bomber : (side === 'friend' && opts.friendType) || era.fighter;
   const name = side === 'friend' ? `wingman ${idx}` : `${e.role} ${idx}`;
   const a = new Actor({ name, side, role: e.role, type });
   a.groundAlt = player.groundAlt;

@@ -4,6 +4,7 @@ import {
   D2R, R2D, LocalFrame, bodyAxes, sub, len, angleBetween, madd, norm, dot, cross,
 } from './math.js';
 import { World } from './world.js';
+import { TYPES } from './flight.js';
 import { SCENARIOS, makePlayer, makeEnemies, makeFriends, won } from './scenarios.js';
 import { leadDirection } from './ai.js';
 import { irLock, GUNS } from './weapons.js';
@@ -12,7 +13,7 @@ import { Effects } from './effects.js';
 // Enemy models: lists of patterns in order of preference.  The first entry
 // with an installed match is used for the whole flight (random livery).
 export const MODELS = {
-  axis_fighter: [/B[Ff] ?109|Me ?109/, /Fw ?190|Focke/i, /\bZero\b|A6M/, /Macchi|Ki-?\d+/],
+  axis_fighter: [/B[Ff] ?109|Me ?109/, /F[Ww] ?190|Focke/i, /\bZero\b|A6M/, /Macchi|Ki-?\d+/, /Me[- ]?262|Schwalbe/i],
   allied_fighter: [/Spitfire/i, /P-?51/, /Corsair|F4U/, /Hellcat|F6F/, /P-?47/, /P-?38/, /Hurricane/i, /P-?40|Warhawk/, /Wildcat|F4F/, /Tempest/, /Yak-?[39]|La-?[57]/, /T-6 Texan|Harvard/],
   axis_bomber: [/Ju ?88|He ?111/, /Ju ?52/, /DC-?3|C-47|Douglas C-?47/],
   allied_bomber: [/B-?17/, /B-?25|Mitchell/, /Lancaster/i, /Mosquito/i, /DC-?3|C-47|Douglas C-?47/],
@@ -22,11 +23,13 @@ export const MODELS = {
 const NOT_COMBAT = /(Citation|A-?10|Thunderbolt II|SF50|Wolverine|Texan 2|E190|1900|Bonanza)/i;
 const REARM_TIME = 15; // seconds from empty to full when standing on a runway
 // player aircraft that fly for the Axis (enemies are then Allied)
-const AXIS = /B[Ff] ?109|Me ?109|Fw ?190|Focke|\bZero\b|A6M|Ki-?\d+|Macchi|Stuka|Ju ?87/;
+const AXIS = /B[Ff] ?109|Me ?109|F[Ww] ?190|Focke|Me[- ]?262|ME[- ]?262|Schwalbe|\bZero\b|A6M|Ki-?\d+|Macchi|Stuka|Ju ?87/;
 // player guns by aircraft title
 const PLAYER_GUNS = [
   [/B[Ff] ?109|Me ?109/, 'bf109g'],
-  [/Fw ?190|Focke|Macchi|Zero|A6M|Ki-?\d+/, 'mixed4'],
+  [/F[Ww] ?190|Focke/i, 'fw190a'],
+  [/Me[- ]?262|Schwalbe/i, 'mk108'],
+  [/Macchi|Zero|A6M|Ki-?\d+/, 'mixed4'],
   [/Spitfire|Hurricane|Tempest|Typhoon Mk/i, 'brit'],
   [/P-?51|P-?47|Corsair|F4U|Hellcat|F6F|P-?40|Wildcat|F4F/, 'hmg6'],
 ];
@@ -86,6 +89,9 @@ export class Game {
   }
 
   isAxis() { return AXIS.test(this.playerTitle); }
+
+  // wingmen fly the player's model, so a Me 262 player gets jet wingmen
+  friendType() { return /Me[- ]?262|Schwalbe/i.test(this.playerTitle) ? TYPES.ww2_jet : undefined; }
 
   playerGun() {
     for (const [re, g] of PLAYER_GUNS) if (re.test(this.playerTitle)) return GUNS[g];
@@ -195,7 +201,7 @@ export class Game {
     p.prevPos = p.pos.slice();
     const enemyGun = ww2 ? (this.isAxis() ? GUNS.hmg6 : GUNS.mixed4) : undefined;
     const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill, enemyGun, extra: this.cfg.extraEnemies || 0 });
-    const friends = makeFriends(w, sc, p, { wingmen: this.cfg.wingmen, friendGun: pg || undefined, friendSkill: this.cfg.wingmanSkill });
+    const friends = makeFriends(w, sc, p, { wingmen: this.cfg.wingmen, friendGun: pg || undefined, friendType: ww2 ? this.friendType() : undefined, friendSkill: this.cfg.wingmanSkill });
     this.phase = 'spawning';
     this.kills = 0;
     this.damageStep = 0;
