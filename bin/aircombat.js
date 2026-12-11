@@ -298,10 +298,10 @@ async function main() {
   }
 
   if (cmd === 'rangetest') {
-    // How far does the sim draw an aircraft?  One enemy model straight ahead,
-    // a little above the horizon (against the sky), moved out step by step;
-    // each distance is announced.  Fly straight and level while it runs.
-    const { LocalFrame, D2R } = await import('../src/math.js');
+    // How far does the sim draw an aircraft?  One enemy model 2 degrees above
+    // your nose (wherever it points), moved out step by step; each distance
+    // is announced.  Fly straight and level while it runs.
+    const { LocalFrame, D2R, bodyAxes, madd } = await import('../src/math.js');
     const sim = await connectSim(cfg, opt);
     const audio = new Audio({ volume: cfg.volume, voice: cfg.voice });
     audio.start();
@@ -317,11 +317,12 @@ async function main() {
       last = s;
       if (obj == null) return;
       frame = frame || new LocalFrame(s.lat, s.lon);
-      const me = frame.toLocal(s.lat, s.lon, s.alt), h = s.heading * D2R;
-      // level along your heading, 1.5 degrees above the horizon
-      const p = [me[0] + Math.sin(h) * dist, me[1] + Math.cos(h) * dist, me[2] + dist * Math.tan(1.5 * D2R)];
+      const me = frame.toLocal(s.lat, s.lon, s.alt);
+      const ax = bodyAxes(s.heading * D2R, s.pitch * D2R, s.bank * D2R);
+      // along your nose, 2 degrees above it: in the windscreen whatever your attitude
+      const p = madd(madd(me, ax.f, dist * Math.cos(2 * D2R)), ax.u, dist * Math.sin(2 * D2R));
       const q = frame.toGeo(p);
-      sim.setPose(obj, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: 0, bank: 0, heading: s.heading });
+      sim.setPose(obj, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: s.pitch, bank: s.bank, heading: s.heading });
     };
     sim.startPlayerStream();
     while (!last) await new Promise((r) => setTimeout(r, 100));
