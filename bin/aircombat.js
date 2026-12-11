@@ -297,6 +297,11 @@ async function main() {
       console.error('Community folder not found; pass --community=/path/to/Packages/Community');
       process.exit(1);
     }
+    const simRunning = fs.readdirSync('/proc').some((p) => /^\d+$/.test(p) && (() => { try { const c = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8'); return c.includes('FlightSimulator2024.exe') && !c.includes('bash'); } catch { return false; } })());
+    if (simRunning && !opt.force) {
+      console.error('the sim is running: replacing the package now breaks the loaded one (UNRECOGNIZED_ID). Close the sim first (or --force).');
+      process.exit(1);
+    }
     const dest = path.join(community, 'aircombat-effects');
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(pkg, dest, { recursive: true });
