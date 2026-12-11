@@ -1,3 +1,5 @@
 node_modules/
 *.log
 build/
+panel/Packages/
+panel/_PackageInt/

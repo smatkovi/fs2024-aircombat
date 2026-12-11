@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSFS 2024 SDK project: builds the toolbar panel definition
+     (InGamePanels/InGamePanel_Aircombat.spb). Open it in the sim's
+     Developer Mode (Project Editor) and build it once; see README.md. -->
+<Project Version="2" Name="aircombat-panel" FolderName="Packages">
+  <OutputDirectory>.</OutputDirectory>
+  <TemporaryOutputDirectory>_PackageInt</TemporaryOutputDirectory>
+  <Packages>
+    <Package>PackageDefinitions\aircombat-panel.xml</Package>
+  </Packages>
+</Project>

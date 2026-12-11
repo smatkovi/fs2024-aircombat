@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<SimBase.Document Type="InGamePanels" version="1,0">
+  <Filename>InGamePanel_Aircombat.spb</Filename>
+  <InGamePanels.InGamePanelDefinition
+    id="PANEL_AIRCOMBAT"
+    Name="aircombat"
+    url="html_ui/InGamePanels/Aircombat/AircombatPanel.html"
+    TagName="aircombat-panel"
+    resizeDirections="Both"
+    minWidth="20"
+    minHeight="30"
+    defaultWidth="22"
+    defaultHeight="70"
+    defaultTop="12"
+    defaultRight="2"
+    icon="ICON_TOOLBAR_AIRCOMBAT"
+    buttonVisible="true"
+    headerVisible="true"
+    managedByToolbar="true">
+  </InGamePanels.InGamePanelDefinition>
+</SimBase.Document>

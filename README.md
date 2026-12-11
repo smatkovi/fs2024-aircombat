@@ -89,7 +89,29 @@ need root), but the sim also opens dynamic loopback ports, and aircombat
 finds them on the wineserver (`ss -ltnp`) and connects there.  On Windows or
 with a static port above 1024, set `"port"` in the config.
 
-## Playing
+## The toolbar panel
+
+`aircombat install` (sim closed) puts the `aircombat` package into the
+Community folder: the effect objects and a panel with a button in the sim's
+top toolbar.  Start `aircombat` (no command = `aircombat serve`) and leave it
+running; it waits for the sim and connects by itself.  In the panel:
+
+* scenario (WW2 / jets), your side 1-40 (you plus wingmen) and enemies 1-40
+* enemy skill; traffic can be hit; spotting dots; tracers and smoke;
+  invulnerable
+* START / STOP, and while fighting: hull, ammunition, missiles, flares,
+  wingmen, bandits, kills and the nearest bandit
+* view distance: the object level of detail beyond the sim menu's maximum
+  of 2 (aircraft are drawn farther away).  The sim rewrites its settings
+  when it closes, so the value is written into `UserCfg.opt` right after
+  the sim has closed and applies from the next start.
+
+The panel's toolbar button needs a definition compiled once by the sim's
+SDK tools (`panel/README.md`); until that is built and in `panel/prebuilt/`,
+the package installs without the button.  `http://127.0.0.1:51780/` shows the
+same panel in a normal browser while `aircombat` runs.
+
+## Playing from the terminal
 
 1. Start a free flight in a fighter.
 2. In a terminal: `node bin/aircombat.js play ww2-duel` (or any scenario).

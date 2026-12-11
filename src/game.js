@@ -88,7 +88,16 @@ export class Game {
     this.log(`player aircraft: ${this.playerTitle || '(unknown)'}`);
     this.catalog = await this.sim.listAircraft();
     this.log(`${this.catalog.length} aircraft/liveries installed`);
-    this.input.on('down', (a) => this.onAction(a));
+    this.actionHandler = (a) => this.onAction(a);
+    this.input.on('down', this.actionHandler);
+  }
+
+  // Detach from a shared input (the panel server makes a new Game per sim
+  // connection).
+  dispose() {
+    this.stop();
+    if (this.actionHandler) this.input.off?.('down', this.actionHandler);
+    this.actionHandler = null;
   }
 
   isAxis() { return AXIS.test(this.playerTitle); }
@@ -173,6 +182,8 @@ export class Game {
     this.stop();
     this.scenarioName = name;
     this.scenario = sc;
+    // the player may have changed aircraft since the last fight
+    try { this.playerTitle = (await this.sim.playerTitle()) || this.playerTitle; } catch { /* keep */ }
     let s = await this.waitForPlayer();
     // enemies and wingmen spawn around you at fighting speed: wait until you
     // are up there too
@@ -205,7 +216,7 @@ export class Game {
     this.updatePlayer(s);
     p.prevPos = p.pos.slice();
     const enemyGun = ww2 ? (this.isAxis() ? GUNS.hmg6 : GUNS.mixed4) : undefined;
-    const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill, enemyGun, extra: this.cfg.extraEnemies || 0 });
+    const enemies = makeEnemies(w, sc, p, { skill: this.cfg.skill, enemyGun, extra: this.cfg.extraEnemies || 0, count: this.cfg.enemyCount });
     const friends = makeFriends(w, sc, p, { wingmen: this.cfg.wingmen, friendGun: pg || undefined, friendType: ww2 ? this.friendType() : undefined, friendSkill: this.cfg.wingmanSkill });
     this.phase = 'spawning';
     this.kills = 0;

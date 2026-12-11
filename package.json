@@ -8,7 +8,8 @@
   "license": "MIT",
   "description": "Air combat (WW2 and jets) for Microsoft Flight Simulator 2024 on Linux via SimConnect",
   "dependencies": {
-    "node-simconnect": "^4.2.1"
+    "node-simconnect": "^4.2.1",
+    "ws": "^8.23.2"
   },
   "type": "module",
   "bin": {

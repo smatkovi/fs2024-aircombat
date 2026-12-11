@@ -17,8 +17,10 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = process.argv[2] || path.join(ROOT, 'build', 'aircombat-effects');
-const VERSION = '0.3.0';
+// output folder; a path on the command line only when run as a script
+const RUN_AS_SCRIPT = import.meta.url === `file://${process.argv[1]}`;
+const OUT = (RUN_AS_SCRIPT && process.argv[2]) || path.join(ROOT, 'build', 'aircombat');
+const VERSION = '0.4.0';
 
 // ---- geometry --------------------------------------------------------------
 
@@ -303,7 +305,7 @@ function writeManifestAndLayout(pkg) {
   fs.writeFileSync(path.join(pkg, 'manifest.json'), JSON.stringify({
     dependencies: [],
     content_type: 'MISC',
-    title: 'aircombat effects (tracers, smoke, fire)',
+    title: 'aircombat (effects and toolbar panel)',
     manufacturer: 'aircombat',
     creator: 'fs2024-aircombat',
     package_version: VERSION,
@@ -327,12 +329,23 @@ export function build(out = OUT) {
     fs.writeFileSync(path.join(dir, 'model', `${o.id}.gltf`), g.json);
     fs.writeFileSync(path.join(dir, 'model', `${o.id}.bin`), g.bin);
   }
+  // the toolbar panel: its html_ui files, and the panel definition once it
+  // has been built with the SDK (panel/README.md)
+  const panel = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'panel');
+  fs.cpSync(path.join(panel, 'html_ui'), path.join(out, 'html_ui'), { recursive: true });
+  const spb = path.join(panel, 'prebuilt', 'InGamePanel_Aircombat.spb');
+  if (fs.existsSync(spb)) {
+    fs.mkdirSync(path.join(out, 'InGamePanels'), { recursive: true });
+    fs.copyFileSync(spb, path.join(out, 'InGamePanels', 'InGamePanel_Aircombat.spb'));
+  }
   writeManifestAndLayout(out);
   return out;
 }
 
+export const PANEL_BUILT = fs.existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'panel', 'prebuilt', 'InGamePanel_Aircombat.spb'));
+
 export const EFFECT_TITLES = Object.fromEntries(OBJECTS.map((o) => [o.id, o.title]));
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (RUN_AS_SCRIPT) {
   console.log(`built ${build()}`);
 }

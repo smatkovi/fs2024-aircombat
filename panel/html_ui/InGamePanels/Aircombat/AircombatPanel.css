@@ -1,0 +1,67 @@
+aircombat-panel {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+}
+aircombat-panel .ac {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  color: #e8eaed;
+  font-size: 15px;
+  line-height: 1.3;
+  background: rgba(18, 21, 26, 0.92);
+  min-height: 100%;
+  box-sizing: border-box;
+}
+aircombat-panel .ac-conn { display: flex; align-items: center; font-weight: bold; margin-bottom: 2px; }
+aircombat-panel .ac-dot { width: 10px; height: 10px; border-radius: 5px; margin-right: 8px; background: #3ecf6e; }
+aircombat-panel .ac-nosim .ac-dot { background: #e6b13a; }
+aircombat-panel .ac-offline .ac-dot { background: #d9534f; }
+aircombat-panel .ac-help { color: #e6b13a; font-size: 13px; margin-bottom: 6px; }
+aircombat-panel .ac-help:empty { display: none; }
+aircombat-panel .ac-offline .ac-section,
+aircombat-panel .ac-offline .ac-go { opacity: 0.45; }
+
+aircombat-panel .ac-section { margin: 6px 0; padding: 6px; background: rgba(255, 255, 255, 0.05); }
+aircombat-panel .ac-label { font-size: 12px; text-transform: uppercase; color: #9aa0a6; margin-bottom: 4px; }
+aircombat-panel .ac-row { display: flex; align-items: center; margin: 3px 0; }
+aircombat-panel .ac-name { flex: 1; }
+aircombat-panel .ac-val { min-width: 44px; text-align: center; font-weight: bold; font-size: 17px; }
+aircombat-panel .ac-scn-title { flex: 1; text-align: center; font-weight: bold; font-size: 16px; }
+aircombat-panel .ac-scn-text { font-size: 13px; color: #bdc1c6; min-height: 34px; }
+
+aircombat-panel .ac-btn {
+  padding: 4px 10px;
+  margin: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  text-align: center;
+  cursor: pointer;
+}
+aircombat-panel .ac-btn:hover { background: rgba(255, 255, 255, 0.22); }
+aircombat-panel .ac-small { width: 28px; padding: 4px 0; font-weight: bold; }
+aircombat-panel .ac-wide { min-width: 80px; }
+aircombat-panel .ac-tab { flex: 1; }
+aircombat-panel .ac-on { background: rgba(0, 160, 255, 0.45); border-color: rgba(0, 190, 255, 0.9); }
+aircombat-panel .ac-toggles { flex-wrap: wrap; }
+aircombat-panel .ac-toggle { flex: 1 1 40%; font-size: 13px; }
+aircombat-panel .ac-big { flex: 1; padding: 8px 0; font-weight: bold; font-size: 17px; }
+aircombat-panel .ac-start { background: rgba(40, 170, 90, 0.5); }
+aircombat-panel .ac-stop { background: rgba(200, 60, 60, 0.45); }
+aircombat-panel .ac-disabled { opacity: 0.35; pointer-events: none; }
+
+aircombat-panel .ac-hidden { display: none; }
+aircombat-panel .ac-msg { font-weight: bold; }
+aircombat-panel .ac-warn { color: #ff5a4f; font-weight: bold; }
+aircombat-panel .ac-warn:empty { display: none; }
+aircombat-panel .ac-bar { display: flex; align-items: center; margin: 3px 0; font-size: 13px; }
+aircombat-panel .ac-bar-name { width: 50px; color: #9aa0a6; }
+aircombat-panel .ac-bar-track { flex: 1; height: 10px; background: rgba(255, 255, 255, 0.12); }
+aircombat-panel .ac-bar-fill { height: 10px; width: 0; background: #3ecf6e; }
+aircombat-panel .ac-bar-fill.ac-low { background: #ff5a4f; }
+aircombat-panel .ac-bar-num { width: 60px; text-align: right; }
+aircombat-panel .ac-facts { font-size: 13px; margin-top: 4px; }
+aircombat-panel .ac-target { font-size: 13px; color: #bdc1c6; }
+aircombat-panel .ac-note { font-size: 12px; color: #9aa0a6; }

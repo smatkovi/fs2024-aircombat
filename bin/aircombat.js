@@ -74,6 +74,8 @@ function usage() {
   console.log(`usage: aircombat <command> [options]
 
 commands:
+  serve                   (default) wait for the sim and take orders from the
+                          aircombat toolbar panel in the sim
   list                    scenarios
   play <scenario>         start a fight around your aircraft (fly first!)
   aircraft                installed aircraft and the enemy models chosen
@@ -83,7 +85,7 @@ commands:
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
   lod [desktop [vr]]      show/set the sim's object level of detail (sim closed), e.g. lod 3 2
-  install-effects         build the tracer/smoke package and put it into the Community folder
+  install                 build the aircombat package (effects + toolbar panel) into Community
   repair                  the sim's repair + refuel for your aircraft, then its state
   status                  your aircraft's engines, failures, flaps, gear (why won't it fly?)
   effecttest              show the four effect objects 80 m in front of you
@@ -120,9 +122,30 @@ async function connectSim(cfg, opt) {
   return sim;
 }
 
+// connected sim, or an exception (no exit: the panel server keeps trying)
+async function openSim(cfg, opt) {
+  if (opt.fake) {
+    const { FakeSim } = await import('../src/fakesim.js');
+    return new FakeSim({ era: 'ww2', signs: cfg.signs });
+  }
+  const { Sim } = await import('../src/sim.js');
+  const sim = new Sim({ host: cfg.host, port: Number(cfg.port), signs: cfg.signs, log: () => {} });
+  await sim.connect();
+  return sim;
+}
+
+// write the panel's choices into the user config, keeping everything else
+function savePanelSettings(panel) {
+  let user = {};
+  try { if (fs.existsSync(CFG_PATH)) user = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8')); } catch { /* broken: start over */ }
+  user.panel = panel;
+  fs.mkdirSync(path.dirname(CFG_PATH), { recursive: true });
+  fs.writeFileSync(CFG_PATH, `${JSON.stringify(user, null, 2)}\n`);
+}
+
 async function main() {
   const { pos, opt } = parseArgs(process.argv.slice(2));
-  const cmd = pos[0];
+  const cmd = pos[0] || 'serve';
   const cfg = loadConfig();
   for (const k of ['skill', 'host', 'port', 'joystick']) if (opt[k]) cfg[k] = opt[k];
   if (opt.volume) cfg.volume = Number(opt.volume);
@@ -141,7 +164,43 @@ async function main() {
   if (opt['no-traffic']) cfg.traffic = false;
   if (opt['no-dots']) cfg.dots = false;
 
-  if (!cmd || cmd === 'help' || opt.help) return usage();
+  if (cmd === 'help' || opt.help) return usage();
+
+  if (cmd === 'serve') {
+    const { PanelServer } = await import('../src/server.js');
+    const { cacheDir } = await import('../src/platform.js');
+    const logFile = path.join(cacheDir(), opt.fake ? 'serve-fake.log' : 'serve.log');
+    try { fs.renameSync(logFile, logFile.replace(/\.log$/, '.prev.log')); } catch { /* first run */ }
+    fs.writeFileSync(logFile, `# aircombat serve - ${new Date().toISOString()}\n`);
+    const toFile = (line) => { try { fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${line}\n`); } catch { /* ignore */ } };
+    const log = (...a) => { const t = a.map(String).join(' '); console.log(t); toFile(t); };
+    process.on('uncaughtException', (e) => { toFile(`CRASH ${e.stack}`); console.error(e); process.exit(1); });
+    process.on('unhandledRejection', (e) => { toFile(`CRASH ${e?.stack || e}`); console.error(e); });
+    const audio = new Audio({ volume: cfg.volume, voice: cfg.voice, enabled: !opt.mute });
+    audio.start();
+    const input = new Input(cfg);
+    input.start();
+    input.on('down', (a) => log(`[${a}]`));
+    if (opt.fake) input.isHeld = () => false;
+    const { readFileSync } = fs;
+    const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+    const server = new PanelServer({
+      cfg, saveCfg: opt.fake ? () => {} : savePanelSettings, makeSim: () => openSim(cfg, opt), audio, input, log, trace: toFile,
+      port: Number(opt['panel-port'] || cfg.panelPort || 51780), version,
+    });
+    try {
+      await server.run();
+    } catch (e) {
+      console.error(`cannot open the panel port: ${e.message} (is aircombat already running?)`);
+      process.exit(1);
+    }
+    log(`aircombat ${version}: open the aircombat panel from the sim's toolbar (log: ${logFile})`);
+    const quit = () => { log('bye'); server.close(); audio.stop(); input.stop(); setTimeout(() => process.exit(0), 300); };
+    process.on('SIGINT', quit);
+    process.on('SIGTERM', quit);
+    if (opt.fake && opt.seconds) setTimeout(quit, Number(opt.seconds) * 1000);
+    return;
+  }
 
   if (cmd === 'list') {
     for (const [k, s] of Object.entries(SCENARIOS)) console.log(`${k.padEnd(13)} ${s.title.padEnd(18)} ${s.text}`);
@@ -279,60 +338,41 @@ async function main() {
 
   if (cmd === 'lod') {
     // object level of detail (how far away objects, aircraft included, are
-    // drawn in detail) beyond the menu maximum of 200: aircombat lod 3 [vr]
+    // drawn in detail) beyond the menu maximum of 2: aircombat lod 3 [vr]
+    const { findUserCfg, readLod, applyLod, simRunning } = await import('../src/platform.js');
+    const file = opt.usercfg || findUserCfg();
+    if (!file) { console.error('UserCfg.opt not found; pass --usercfg=...'); process.exit(1); }
+    const show = (l) => console.log(`objects LoD: desktop ${l.desktop}, VR ${l.vr}`);
+    show(readLod(fs.readFileSync(file, 'utf8')));
     const desk = Number(pos[1]), vr = pos[2] != null ? Number(pos[2]) : null;
-    const vdf = path.join(os.homedir(), '.local/share/Steam/steamapps/libraryfolders.vdf');
-    const libs = fs.existsSync(vdf) ? [...fs.readFileSync(vdf, 'utf8').matchAll(/"path"\s+"([^"]+)"/g)].map((m) => m[1]) : [];
-    const cfgFile = opt.usercfg || libs.map((l) => path.join(l, 'steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/UserCfg.opt')).find((f) => fs.existsSync(f));
-    if (!cfgFile) { console.error('UserCfg.opt not found; pass --usercfg=...'); process.exit(1); }
-    let txt = fs.readFileSync(cfgFile, 'utf8');
-    const show = () => {
-      const sec = (name) => { const m = txt.match(new RegExp(`\\{${name}[\\s\\S]*?\\{ObjectsLoD\\s+LoDFactor ([\\d.]+)`)); return m ? m[1] : '?'; };
-      console.log(`objects LoD: desktop ${sec('Graphics\\b')}, VR ${sec('GraphicsVR')}`);
-    };
-    show();
     if (!Number.isFinite(desk)) return;
-    const running = fs.readdirSync('/proc').some((p) => /^\d+$/.test(p) && (() => { try { const c = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8'); return c.includes('FlightSimulator2024.exe') && !c.includes('bash'); } catch { return false; } })());
-    if (running && !opt.force) { console.error('the sim is running and would overwrite this on exit; close it first (or --force)'); process.exit(1); }
-    const bak = `${cfgFile}.aircombat-bak`;
-    if (!fs.existsSync(bak)) fs.copyFileSync(cfgFile, bak);
-    const set = (section, val) => {
-      txt = txt.replace(new RegExp(`(\\{${section}[\\s\\S]*?\\{ObjectsLoD\\s+LoDFactor )([\\d.]+)`), (m, a) => a + val.toFixed(6));
-    };
-    set('Graphics\\b', desk);
-    if (vr != null && Number.isFinite(vr)) set('GraphicsVR', vr);
-    fs.writeFileSync(cfgFile, txt);
-    show();
-    console.log(`backup: ${bak}`);
+    if (simRunning() && !opt.force) { console.error('the sim is running and would overwrite this on exit; close it first (or --force)'); process.exit(1); }
+    show(applyLod({ desktop: desk, vr }, file));
+    console.log(`backup: ${file}.aircombat-bak`);
     return;
   }
 
-  if (cmd === 'install-effects') {
-    // build the effects package and copy it into the sim's Community folder
-    const { build } = await import('../tools/build-effects.js');
-    const pkg = build();
-    let community = opt.community;
-    if (!community) {
-      const vdf = path.join(os.homedir(), '.local/share/Steam/steamapps/libraryfolders.vdf');
-      const libs = fs.existsSync(vdf) ? [...fs.readFileSync(vdf, 'utf8').matchAll(/"path"\s+"([^"]+)"/g)].map((m) => m[1]) : [];
-      for (const lib of libs) {
-        const c = path.join(lib, 'steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/Packages/Community');
-        if (fs.existsSync(c)) community = c;
-      }
-    }
+  if (cmd === 'install' || cmd === 'install-effects') {
+    // build the package (effects + toolbar panel) and put it into Community
+    const { build, PANEL_BUILT } = await import('../tools/build-effects.js');
+    const { communityDir, simRunning } = await import('../src/platform.js');
+    const community = opt.community || communityDir();
     if (!community) {
       console.error('Community folder not found; pass --community=/path/to/Packages/Community');
       process.exit(1);
     }
-    const simRunning = fs.readdirSync('/proc').some((p) => /^\d+$/.test(p) && (() => { try { const c = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8'); return c.includes('FlightSimulator2024.exe') && !c.includes('bash'); } catch { return false; } })());
-    if (simRunning && !opt.force) {
+    if (simRunning() && !opt.force) {
       console.error('the sim is running: replacing the package now breaks the loaded one (UNRECOGNIZED_ID). Close the sim first (or --force).');
       process.exit(1);
     }
-    const dest = path.join(community, 'aircombat-effects');
+    const pkg = build();
+    fs.rmSync(path.join(community, 'aircombat-effects'), { recursive: true, force: true }); // the old name
+    const dest = path.join(community, 'aircombat');
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(pkg, dest, { recursive: true });
-    console.log(`installed ${dest}\nRestart the sim to load it.`);
+    console.log(`installed ${dest}`);
+    if (!PANEL_BUILT) console.log('note: the toolbar panel definition is not built yet (panel/README.md), so there is no toolbar button yet.');
+    console.log('Start the sim to load it.');
     return;
   }
 

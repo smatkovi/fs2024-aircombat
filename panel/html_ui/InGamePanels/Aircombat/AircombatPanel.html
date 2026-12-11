@@ -1,0 +1,55 @@
+<link rel="stylesheet" href="./AircombatPanel.css" />
+
+<script type="text/html" id="AIRCOMBAT_PANEL_TEMPLATE" title="aircombat" resize="both" min-width="40" min-height="40">
+  <div class="ac">
+    <div class="ac-conn"><span class="ac-dot"></span><span class="ac-conn-text">aircombat is not running</span></div>
+    <div class="ac-help">Start the aircombat program on this PC (it connects by itself).</div>
+
+    <div class="ac-section">
+      <div class="ac-label">Scenario</div>
+      <div class="ac-row ac-era">
+        <div class="ac-btn ac-tab" data-a="era-ww2">WW2</div>
+        <div class="ac-btn ac-tab" data-a="era-jet">Jets</div>
+      </div>
+      <div class="ac-row">
+        <div class="ac-btn ac-small" data-a="scn-prev">&#9664;</div>
+        <div class="ac-scn-title"></div>
+        <div class="ac-btn ac-small" data-a="scn-next">&#9654;</div>
+      </div>
+      <div class="ac-scn-text"></div>
+    </div>
+
+    <div class="ac-section">
+      <div class="ac-row"><div class="ac-name">Your side</div><div class="ac-btn ac-small" data-a="side-" data-hold="1">&#8722;</div><div class="ac-val" data-v="side"></div><div class="ac-btn ac-small" data-a="side+" data-hold="1">+</div></div>
+      <div class="ac-row"><div class="ac-name">Enemies</div><div class="ac-btn ac-small" data-a="enemies-" data-hold="1">&#8722;</div><div class="ac-val" data-v="enemies"></div><div class="ac-btn ac-small" data-a="enemies+" data-hold="1">+</div></div>
+      <div class="ac-row"><div class="ac-name">Enemy skill</div><div class="ac-btn ac-wide" data-a="skill" data-v="skill"></div></div>
+      <div class="ac-row ac-toggles">
+        <div class="ac-btn ac-toggle" data-a="t-traffic">Traffic can be hit</div>
+        <div class="ac-btn ac-toggle" data-a="t-dots">Spotting dots</div>
+        <div class="ac-btn ac-toggle" data-a="t-effects">Tracers &amp; smoke</div>
+        <div class="ac-btn ac-toggle" data-a="t-god">Invulnerable</div>
+      </div>
+    </div>
+
+    <div class="ac-row ac-go">
+      <div class="ac-btn ac-big ac-start" data-a="start">START</div>
+      <div class="ac-btn ac-big ac-stop" data-a="stop">STOP</div>
+    </div>
+
+    <div class="ac-section ac-status">
+      <div class="ac-msg"></div>
+      <div class="ac-warn"></div>
+      <div class="ac-bar"><div class="ac-bar-name">HULL</div><div class="ac-bar-track"><div class="ac-bar-fill" data-bar="hp"></div></div><div class="ac-bar-num" data-n="hp"></div></div>
+      <div class="ac-bar"><div class="ac-bar-name">AMMO</div><div class="ac-bar-track"><div class="ac-bar-fill" data-bar="ammo"></div></div><div class="ac-bar-num" data-n="ammo"></div></div>
+      <div class="ac-facts"></div>
+      <div class="ac-target"></div>
+    </div>
+
+    <div class="ac-section">
+      <div class="ac-row"><div class="ac-name">View distance</div><div class="ac-btn ac-small" data-a="lod-" data-hold="1">&#8722;</div><div class="ac-val" data-v="lod"></div><div class="ac-btn ac-small" data-a="lod+" data-hold="1">+</div><div class="ac-btn ac-wide" data-a="lod-set">Apply</div></div>
+      <div class="ac-note" data-v="lod-note"></div>
+    </div>
+  </div>
+</script>
+
+<script type="text/javascript" src="AircombatPanel.js"></script>

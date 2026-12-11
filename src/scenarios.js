@@ -151,7 +151,7 @@ const SLOTS = [
 ];
 
 // Scale a scenario: n extra enemy fighters next to the first enemy fighter.
-const MAX_PER_SIDE = 40;
+export const MAX_PER_SIDE = 40;
 
 // Scale a scenario: n extra enemy fighters around the first enemy fighter.
 // Up to four sit beside it; more fly in a block of rows of six, 160 m
@@ -246,8 +246,15 @@ function spawnOne(world, scenario, player, e, side, idx, opts) {
 // pos/vel/att set.  opts: { skill, enemyGun, friendGun, wingmen, extra }
 export function makeEnemies(world, scenario, player, opts = {}) {
   const out = [];
-  const extra = Math.min(MAX_PER_SIDE - scenario.enemies.length, (opts.extra ?? 0) + (scenario.extra ?? 0));
-  const list = [...scenario.enemies, ...extraEnemies(scenario, Math.max(0, extra))];
+  // opts.count: exactly this many (1..MAX_PER_SIDE), else the scenario's
+  // own plus opts.extra
+  let base = scenario.enemies, extra;
+  if (opts.count != null) {
+    const n = Math.max(1, Math.min(MAX_PER_SIDE, Math.round(opts.count)));
+    base = base.slice(0, n);
+    extra = n - base.length;
+  } else extra = Math.min(MAX_PER_SIDE - base.length, (opts.extra ?? 0) + (scenario.extra ?? 0));
+  const list = [...base, ...extraEnemies(scenario, Math.max(0, extra))];
   list.forEach((e, i) => out.push(spawnOne(world, scenario, player, e, 'enemy', i + 1, opts)));
   return out;
 }

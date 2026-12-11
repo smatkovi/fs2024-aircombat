@@ -146,7 +146,8 @@ export class Sim {
 
     h.on('event', (e) => {
       if (e.clientEventId === SYS.PAUSE) this.paused = e.data !== 0;
-      if (e.clientEventId === SYS.SIMSTOP) this.onStop();
+      // the flight ended (back to the menu); onFlightEnd if set, else onStop
+      if (e.clientEventId === SYS.SIMSTOP) (this.onFlightEnd || this.onStop)();
     });
     h.on('exception', (e) => {
       const what = this.sent.get(e.sendId) || '?';
@@ -191,8 +192,9 @@ export class Sim {
         this.watches.get(r.requestID)({ lat: v[0], lon: v[1], alt: v[2], pitch: v[3] * this.signs.pitch, bank: v[4] * this.signs.bank, heading: v[5] });
       }
     });
-    h.on('quit', () => { this.log('sim quit'); this.onStop(); });
-    h.on('close', () => { this.log('SimConnect connection closed'); this.onStop(); });
+    // the sim closed; onQuit if set, else onStop
+    h.on('quit', () => { this.log('sim quit'); (this.onQuit || this.onStop)(); });
+    h.on('close', () => { this.log('SimConnect connection closed'); (this.onQuit || this.onStop)(); });
     h.on('error', (e) => this.log('SimConnect error:', e.message));
     return recvOpen;
   }
