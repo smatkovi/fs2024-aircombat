@@ -304,7 +304,8 @@ async function main() {
     console.log('left to right: tracer, light smoke, dark smoke, fire - 80 m ahead for 15 s');
     audio.say('Look ahead. Tracer, light smoke, dark smoke, fire.', { urgent: true });
     await new Promise((r) => setTimeout(r, 15000));
-    for (const o of objs) sim.remove(o);
+    const gone = objs.splice(0);
+    for (const o of gone) sim.remove(o);
     await new Promise((r) => setTimeout(r, 500));
     audio.stop();
     sim.close();
