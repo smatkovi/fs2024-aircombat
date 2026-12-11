@@ -94,3 +94,20 @@ test('IR missile kills a non-manoeuvring target from the tail', () => {
   }
   assert.equal(e.alive, false);
 });
+
+test('stall warning ramps up toward the stall angle', async () => {
+  const { Game } = await import('../src/game.js');
+  const tones = {}, said = [];
+  const audio = { setTone: (n, p) => { tones[n] = { ...tones[n], ...p }; }, say: (t) => said.push(t) };
+  const g = new Game({ sim: {}, audio, input: { on() {} }, cfg: { stallWarning: true }, log: () => {} });
+  const base = { onGround: false, ias: 120, stallAlpha: 16, alpha: 5, stallWarn: false, vs1: 70 };
+  g.stallCue(base, 0.02);
+  assert.equal(tones.stall.gain, 0);
+  g.stallCue({ ...base, alpha: 13 }, 0.02);
+  assert.ok(tones.stall.gain > 0 && said.length === 0);
+  g.stallCue({ ...base, alpha: 15.5 }, 0.02);
+  assert.ok(said.some((t) => /Stall/.test(t)));
+  // no angle of attack known: fall back to the stall speed
+  g.stallCue({ ...base, stallAlpha: 0, alpha: NaN, ias: 75 }, 0.02);
+  assert.ok(tones.stall.pulse > 3);
+});

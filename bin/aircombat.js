@@ -20,6 +20,7 @@ const DEFAULTS = {
   god: false,
   loop: false,
   aimTone: true,
+  stallWarning: true,
   growl: true,
   callouts: true,
   voice: true,
@@ -83,7 +84,7 @@ options for play:
   --enemies N                  N extra enemy fighters
   --god                        you can't be hurt
   --loop                       restart the scenario after it ends
-  --no-voice  --no-failures  --no-aimtone  --fake (no sim, bot pilot)
+  --no-voice  --no-failures  --no-aimtone  --no-stall  --fake (no sim, bot pilot)
 
 config: ${CFG_PATH}`);
 }
@@ -121,6 +122,7 @@ async function main() {
   if (opt['no-voice']) cfg.voice = false;
   if (opt['no-failures']) cfg.failures = false;
   if (opt['no-aimtone']) cfg.aimTone = false;
+  if (opt['no-stall']) cfg.stallWarning = false;
 
   if (!cmd || cmd === 'help' || opt.help) return usage();
 

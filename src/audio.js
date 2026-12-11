@@ -67,6 +67,7 @@ export class Audio {
       growl: { freq: 0, gain: 0, pulse: 0, wobble: 0, ph: 0, pp: 0 },
       aim: { freq: 0, gain: 0, pulse: 0, wobble: 0, ph: 0, pp: 0 },
       warn: { freq: 0, gain: 0, pulse: 0, wobble: 0, ph: 0, pp: 0, alt: 0 },
+      stall: { freq: 0, gain: 0, pulse: 0, wobble: 0, ph: 0, pp: 0 },
     };
     this.lastVoice = 0;
     this.voiceQueue = [];

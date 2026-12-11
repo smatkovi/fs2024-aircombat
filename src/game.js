@@ -249,11 +249,34 @@ export class Game {
     p.onGround = s.onGround;
   }
 
+  // Stall warning from the angle of attack (or the aircraft's own warning
+  // flag, or the stall speed): a pulsing low tone that gets faster as the
+  // margin shrinks, and a "Stall!" call at the edge.
+  stallCue(s, dt) {
+    const A = this.audio;
+    if (!this.cfg.stallWarning || s.onGround || !(s.ias > 25)) { A.setTone('stall', { gain: 0 }); return; }
+    let k = 0; // 0 = fine, 1 = at the stall
+    if (s.stallAlpha > 3 && s.stallAlpha < 40 && Number.isFinite(s.alpha)) {
+      k = Math.max(0, Math.min(1, (s.alpha - (s.stallAlpha - 4)) / 4));
+    } else if (s.vs1 > 20) {
+      k = Math.max(0, Math.min(1, (1.2 * s.vs1 - s.ias) / (0.25 * s.vs1)));
+    }
+    if (s.stallWarn) k = Math.max(k, 0.8);
+    if (k > 0) A.setTone('stall', { freq: 160, gain: 0.16, pulse: 3 + 9 * k, wobble: 0.15 });
+    else A.setTone('stall', { gain: 0 });
+    this.stallT = (this.stallT || 0) - dt;
+    if (k >= 0.75 && this.stallT <= 0) {
+      this.stallT = 2;
+      A.say('Stall! Stall! Push forward!', { urgent: true });
+    }
+  }
+
   onPlayer(s) {
     this.last = s;
     const now = performance.now() / 1000;
     let dt = this.lastT == null ? 0 : now - this.lastT;
     this.lastT = now;
+    if (!this.sim.paused) this.stallCue(s, Math.min(dt, 0.1));
     const w = this.world;
     if (!w || this.phase === 'spawning' || this.sim.paused) return;
     dt = Math.min(dt, 0.1) * (s.rate || 1);

@@ -103,6 +103,8 @@ export class Sim {
       ['PLANE PITCH DEGREES', 'degrees'], ['PLANE BANK DEGREES', 'degrees'], ['PLANE HEADING DEGREES TRUE', 'degrees'],
       ['VELOCITY WORLD X', 'meters per second'], ['VELOCITY WORLD Y', 'meters per second'], ['VELOCITY WORLD Z', 'meters per second'],
       ['GROUND ALTITUDE', 'meters'], ['SIM ON GROUND', 'bool'], ['NUMBER OF ENGINES', 'number'], ['SIMULATION RATE', 'number'],
+      ['INCIDENCE ALPHA', 'degrees'], ['STALL ALPHA', 'degrees'], ['STALL WARNING', 'bool'], ['AIRSPEED INDICATED', 'knots'],
+      ['DESIGN SPEED VS1', 'knots'],
     ];
     for (const [n, u] of P) h.addToDataDefinition(DEF.PLAYER, n, u, SimConnectDataType.FLOAT64);
     h.addToDataDefinition(DEF.TITLE, 'TITLE', null, SimConnectDataType.STRING256);
@@ -144,6 +146,7 @@ export class Sim {
           pitch: v[3] * this.signs.pitch, bank: v[4] * this.signs.bank, heading: v[5],
           vel: [v[6], v[8], v[7]], // world X east, Z north, Y up -> ENU
           ground: v[9], onGround: v[10] > 0.5, engines: Math.round(v[11]) || 1, rate: v[12] || 1,
+          alpha: v[13], stallAlpha: v[14], stallWarn: v[15] > 0.5, ias: v[16], vs1: v[17],
         });
       } else if (r.requestID === REQ.TITLE) {
         this.titleWait?.(r.data.readString256());

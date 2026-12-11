@@ -44,6 +44,7 @@ export class FakeSim {
       lat: g.lat, lon: g.lon, alt: g.alt,
       pitch: att.theta * R2D, bank: att.phi * R2D, heading: att.psi * R2D,
       vel: ac.vel.slice(), ground: 600, onGround: false, engines: 1, rate: 1,
+      alpha: ac.alpha * R2D, stallAlpha: TYPES.ww2_fighter.clmax / TYPES.ww2_fighter.clalpha * R2D, stallWarn: false, ias: ac.speed() / 0.514444, vs1: 90,
     });
   }
   async playerTitle() { return 'Fake Fighter'; }
