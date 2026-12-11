@@ -22,6 +22,7 @@ export const MODELS = {
 };
 // titles the patterns above would catch by mistake
 const NOT_COMBAT = /(Citation|A-?10|Thunderbolt II|SF50|Wolverine|Texan 2|E190|1900|Bonanza)/i;
+const START_AGL = 30; // m above the ground before a fight starts (was 300: low flyers saw no fight)
 const REARM_TIME = 15; // seconds from empty to full when standing on a runway
 const REPAIR_TIME = 40; // extra seconds for repairing a wreck (scaled by the damage)
 // player aircraft that fly for the Axis (enemies are then Allied)
@@ -197,10 +198,13 @@ export class Game {
     let s = await this.waitForPlayer();
     // enemies and wingmen spawn around you at fighting speed: wait until you
     // are up there too
-    const ready = (x) => !x.onGround && x.alt - x.ground > (this.cfg.minAgl ?? 300) && Math.hypot(...x.vel) > 55;
+    // airborne (a little above the ground) and at flying speed; enemies still
+    // come in with 600 m and wingmen with 150 m ground clearance (spawnOne)
+    const minAgl = this.cfg.minAgl ?? START_AGL;
+    const ready = (x) => !x.onGround && x.alt - x.ground > minAgl && Math.hypot(...x.vel) > 55;
     if (!ready(s)) {
-      this.log(`waiting until you are airborne, above ${this.cfg.minAgl ?? 300} m over the ground and faster than 200 km/h ...`);
-      this.audio.say('Waiting. Climb above one thousand feet.', { urgent: true });
+      this.log(`waiting until you are airborne, above ${minAgl} m over the ground and faster than 200 km/h ...`);
+      this.audio.say(minAgl > 100 ? `Waiting. Climb above ${Math.round(minAgl / 0.3048 / 100) * 100} feet.` : 'Waiting. Take off.', { urgent: true });
       this.phase = 'waiting';
       const token = (this.startToken = (this.startToken || 0) + 1);
       while (!ready(this.last)) {
@@ -500,7 +504,7 @@ export class Game {
   hudState() {
     const w = this.world, p = this.player;
     const msg = {
-      idle: 'aircombat', waiting: 'WAITING - climb above 300 m', spawning: 'SPAWNING ...',
+      idle: 'aircombat', waiting: `WAITING - take off (${this.cfg.minAgl ?? START_AGL} m, 200 km/h)`, spawning: 'SPAWNING ...',
       fight: (this.scenario?.title || '').toUpperCase(), won: 'MISSION COMPLETE', lost: 'SHOT DOWN',
     }[this.phase] || '';
     const out = { msg };

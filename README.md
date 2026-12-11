@@ -24,7 +24,7 @@ Nothing else is needed: the archives bring their own Node.js.
 1. Start the sim, begin a free flight in a fighter and take off.
 2. Open the **aircombat** panel from the toolbar at the top: pick a scenario,
    your side and the enemies (1-40 each), press **START**.  The fight
-   appears around you once you are 300 m up and faster than 200 km/h.
+   appears around you as soon as you are airborne (30 m, 200 km/h).
 3. Joystick button 1 fires the guns, 2 a missile (jets), 3 flares.
 4. Out of ammunition or damaged?  Land, stop on a runway: the ground crew
    rearms and repairs you.
@@ -151,7 +151,7 @@ same panel in a normal browser while `aircombat` runs.
 
 1. Start a free flight in a fighter.
 2. In a terminal: `node bin/aircombat.js play ww2-duel` (or any scenario).
-   It waits until you are airborne, 300 m above the ground and faster than
+   It waits until you are airborne, 30 m above the ground and faster than
    200 km/h, then spawns the fight around you.
 3. Fight.  Ctrl+C ends it and removes the enemies.
 
@@ -186,7 +186,7 @@ straight ahead, each distance announced).
 
 Plane will not fly?  `aircombat status` prints engines, failures, flaps,
 gear and fuel; `aircombat repair` sends REPAIR_AND_REFUEL right away.
-`--start-agl 100` starts the fight lower than the default 300 m.
+`--start-agl 300` waits for more height than the default 30 m.
 The previous fight's log is kept as `play.prev.log`.
 
 Controls (default, change them in the config):
