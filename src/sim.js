@@ -12,8 +12,14 @@ const {
   InitPosition, RawBuffer, EventFlag, SimObjectType, TextType, DataRequestFlag,
 } = simconnect;
 
-const DEF = { PLAYER: 1, TITLE: 2, POSE: 3, GROUND: 4, RUNWAY: 5 };
-const REQ = { PLAYER: 1, TITLE: 2, ENUM: 3, RUNWAY: 4, SPAWN: 1000, GROUND: 5000 };
+const DEF = { PLAYER: 1, TITLE: 2, POSE: 3, GROUND: 4, RUNWAY: 5, TRAFFIC: 6 };
+const REQ = { PLAYER: 1, TITLE: 2, ENUM: 3, RUNWAY: 4, SPAWN: 1000, GROUND: 5000, TRAFFIC: 200, WATCH: 200000 };
+const TRAFFIC_VARS = [
+  ['PLANE LATITUDE', 'degrees'], ['PLANE LONGITUDE', 'degrees'], ['PLANE ALTITUDE', 'meters'],
+  ['PLANE PITCH DEGREES', 'degrees'], ['PLANE BANK DEGREES', 'degrees'], ['PLANE HEADING DEGREES TRUE', 'degrees'],
+  ['VELOCITY WORLD X', 'meters per second'], ['VELOCITY WORLD Y', 'meters per second'], ['VELOCITY WORLD Z', 'meters per second'],
+  ['PLANE ALT ABOVE GROUND', 'meters'], ['SIM ON GROUND', 'bool'], ['IS USER SIM', 'bool'], ['WING SPAN', 'meters'],
+];
 const USER = SimConnectConstants.OBJECT_ID_USER;
 const PRIORITY_HIGHEST = 1;
 
@@ -113,6 +119,22 @@ export class Sim {
     h.addToDataDefinition(DEF.GROUND, 'GROUND ALTITUDE', 'meters', SimConnectDataType.FLOAT64);
     // own definition, so an unknown variable cannot break the main stream
     h.addToDataDefinition(DEF.RUNWAY, 'ON ANY RUNWAY', 'bool', SimConnectDataType.FLOAT64);
+    // other aircraft in the sim (its own traffic), polled by scanTraffic()
+    h.addToDataDefinition(DEF.TRAFFIC, 'TITLE', null, SimConnectDataType.STRING256);
+    for (const [n, u] of TRAFFIC_VARS) h.addToDataDefinition(DEF.TRAFFIC, n, u, SimConnectDataType.FLOAT64);
+    h.on('simObjectDataByType', (r) => {
+      const scan = this.scans?.get(r.requestID);
+      if (!scan) return;
+      const d = r.data;
+      const title = d.readString256();
+      const v = Array.from({ length: TRAFFIC_VARS.length }, () => d.readFloat64());
+      scan.list.push({
+        id: r.objectID, title, lat: v[0], lon: v[1], alt: v[2],
+        pitch: v[3] * this.signs.pitch, bank: v[4] * this.signs.bank, heading: v[5],
+        vel: [v[6], v[8], v[7]], agl: v[9], onGround: v[10] > 0.5, isUser: v[11] > 0.5, span: v[12],
+      });
+      if (r.entryNumber >= r.outOf) scan.done();
+    });
 
     EVENTS.forEach((name, i) => {
       this.ev[name] = 100 + i;
@@ -157,6 +179,10 @@ export class Sim {
         this.onRunway = r.data.readFloat64() > 0.5;
       } else if (this.groundReq.has(r.requestID)) {
         this.groundReq.get(r.requestID)(r.data.readFloat64());
+      } else if (this.watches?.has(r.requestID)) {
+        const d = r.data;
+        const v = Array.from({ length: 6 }, () => d.readFloat64());
+        this.watches.get(r.requestID)({ lat: v[0], lon: v[1], alt: v[2], pitch: v[3] * this.signs.pitch, bank: v[4] * this.signs.bank, heading: v[5] });
       }
     });
     h.on('quit', () => { this.log('sim quit'); this.onStop(); });
@@ -274,6 +300,12 @@ export class Sim {
     this.h.requestDataOnSimObject(req, DEF.GROUND, obj, SimConnectPeriod.SECOND);
   }
 
+  unwatchGround(obj) {
+    const req = REQ.GROUND + (obj % 100000);
+    if (!this.groundReq.delete(req)) return;
+    try { this.h.requestDataOnSimObject(req, DEF.GROUND, obj, SimConnectPeriod.NEVER); } catch { /* gone */ }
+  }
+
   remove(obj) {
     if (!this.objects.has(obj)) return;
     this.objects.delete(obj);
@@ -297,6 +329,45 @@ export class Sim {
   repairAll() {
     for (const f of [...this.failures]) this.setFailure(f, false);
     try { this.smoke(USER, false); } catch { /* ignore */ }
+  }
+
+  // All aircraft within radius (m), the user and our own objects included.
+  scanTraffic(radius = 15000) {
+    this.scans ??= new Map();
+    this.scanSeq = ((this.scanSeq || 0) + 1) % 100;
+    const req = REQ.TRAFFIC + this.scanSeq;
+    return new Promise((resolve) => {
+      const scan = { list: [] };
+      const finish = () => { clearTimeout(scan.timer); this.scans.delete(req); resolve(scan.list); };
+      scan.done = finish;
+      scan.timer = setTimeout(finish, 2000);
+      this.scans.set(req, scan);
+      try {
+        this.h.requestDataOnSimObjectType(req, DEF.TRAFFIC, Math.round(radius), SimObjectType.AIRCRAFT);
+      } catch { finish(); }
+    });
+  }
+
+  // Every-frame pose of any object (close traffic); returns a handle for
+  // unwatchObject.
+  watchObject(obj, cb) {
+    this.watches ??= new Map();
+    this.watchSeq = ((this.watchSeq || 0) + 1) % 50000;
+    const req = REQ.WATCH + this.watchSeq;
+    this.watches.set(req, cb);
+    try { this.h.requestDataOnSimObject(req, DEF.POSE, obj, SimConnectPeriod.SIM_FRAME); } catch { /* gone */ }
+    return { req, obj };
+  }
+
+  unwatchObject(w) {
+    if (!w || !this.watches?.delete(w.req)) return;
+    try { this.h.requestDataOnSimObject(w.req, DEF.POSE, w.obj, SimConnectPeriod.NEVER); } catch { /* gone */ }
+  }
+
+  // Take an object out of the sim's hands (traffic we shot down): freeze it
+  // so setPose moves it.
+  freeze(obj) {
+    for (const e of ['FREEZE_LATITUDE_LONGITUDE_SET', 'FREEZE_ALTITUDE_SET', 'FREEZE_ATTITUDE_SET']) this.send(obj, e, 1);
   }
 
   // The sim's own repair: fixes its damage model and refuels (ignored when

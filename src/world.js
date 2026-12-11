@@ -12,8 +12,8 @@ export class Actor {
   constructor(opts) {
     this.id = nextId++;
     this.name = opts.name;
-    this.side = opts.side; // 'player' | 'friend' | 'enemy'
-    this.team = opts.team || (this.side === 'enemy' ? 'red' : 'blue');
+    this.side = opts.side; // 'player' | 'friend' | 'enemy' | 'neutral' (the sim's own traffic)
+    this.team = opts.team || (this.side === 'enemy' ? 'red' : this.side === 'neutral' ? 'neutral' : 'blue');
     this.role = opts.role || 'fighter'; // 'fighter' | 'bomber'
     this.type = opts.type; // flight.TYPES entry
     this.radius = opts.radius ?? this.type.radius;
@@ -89,7 +89,9 @@ export class World {
 
   enemies() { return this.actors.filter((a) => a.side === 'enemy'); }
   friends() { return this.actors.filter((a) => a.side === 'friend'); }
-  hostilesOf(me) { return this.actors.filter((a) => a.alive && a.team !== me.team); }
+  // nobody goes after the sim's traffic on purpose (stray rounds still hit it)
+  hostilesOf(me) { return this.actors.filter((a) => a.alive && a.team !== me.team && a.team !== 'neutral'); }
+  traffic() { return this.actors.filter((a) => a.side === 'neutral'); }
   liveEnemies() { return this.actors.filter((a) => a.side === 'enemy' && a.alive); }
 
   groundBelow(p) {
@@ -112,7 +114,10 @@ export class World {
     if (victim.hp <= 0) {
       victim.hp = 0;
       victim.alive = false;
-      victim.falling = true;
+      // the sim's traffic is flown by the sim until now: from here on our
+      // model takes over (in the air it falls, on the ground it burns)
+      if (victim.side === 'neutral' && !victim.ac && !victim.onGround) victim.fly(victim.pos, victim.vel);
+      victim.falling = !!victim.ac;
       if (victim.ac) {
         victim.ac.throttle = 0;
         victim.ac.cmdN = 0.2;
@@ -138,6 +143,11 @@ export class World {
     this.time += dt;
     for (const a of this.actors) {
       if (a.gone) continue;
+      if (!a.ac && a.side === 'neutral' && a.alive) {
+        // traffic between two scans: carry it along its last velocity
+        a.prevPos = a.pos.slice();
+        a.pos = madd(a.pos, a.vel, dt);
+      }
       if (a.ac) {
         a.prevPos = a.pos.slice();
         if (a.alive && a.ai) a.ai.update(dt, this);
@@ -184,7 +194,7 @@ export class World {
     const p = this.player;
     if (!p || !p.alive) return;
     for (const a of this.actors) {
-      if (a === p || a.gone) continue;
+      if (a === p || a.gone || (a.side === 'neutral' && a.onGround)) continue;
       const r0 = sub(p.prevPos, a.prevPos), r1 = sub(p.pos, a.pos);
       // closest approach during this step
       const d = sub(r1, r0);

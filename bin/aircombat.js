@@ -23,6 +23,7 @@ const DEFAULTS = {
   stallWarning: true,
   effects: true, // tracers, smoke and fire (needs the aircombat-effects package)
   hud: true, // status box over the sim (damage, ammunition, ...)
+  traffic: true, // the sim's own traffic can be hit (and shot down)
   hudPos: '+20+20',
   liveryTitles: false, // spawn livery-variant titles (invisible in MSFS 2024 as of 12/2026)
   growl: true,
@@ -136,6 +137,7 @@ async function main() {
   if (opt['no-stall']) cfg.stallWarning = false;
   if (opt['no-effects']) cfg.effects = false;
   if (opt['no-hud']) cfg.hud = false;
+  if (opt['no-traffic']) cfg.traffic = false;
 
   if (!cmd || cmd === 'help' || opt.help) return usage();
 

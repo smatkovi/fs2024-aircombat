@@ -19,6 +19,11 @@ export class FakeSim {
     this.failures = new Set();
     this.texts = [];
     this.trigger = false;
+    // one airliner of the sim's own traffic, crossing ahead
+    this.trafficId = 900;
+    this.airliner = new Aircraft(TYPES.ww2_bomber, [-3000, 2500, 3000], [110, 0, 0]);
+    this.airlinerPose = null; // set once we fly its wreck
+    this.chaseTraffic = !!process.env.AIRCOMBAT_FAKE_CHASE_TRAFFIC; // bot goes for the airliner
   }
   async connect() { return { applicationName: 'FakeSim' }; }
   startPlayerStream() {
@@ -34,6 +39,12 @@ export class FakeSim {
       const d = len(sub(q, ac.pos));
       if (d < bd) { bd = d; best = q; }
     }
+    if (!this.airlinerPose) {
+      this.airliner.steerToward([1, 0, 0], 1);
+      this.airliner.step(dt);
+    }
+    const aq = this.airlinerPose ? this.frame.toLocal(this.airlinerPose.lat, this.airlinerPose.lon, this.airlinerPose.alt) : this.airliner.pos;
+    if (this.chaseTraffic) { bd = len(sub(aq, ac.pos)); best = aq; }
     if (best) ac.steerToward(norm(sub(best, ac.pos)), 2.5, 6);
     else ac.steerToward(norm([ac.vel[0], ac.vel[1], 0]), 1);
     this.trigger = bd < 700;
@@ -65,7 +76,21 @@ export class FakeSim {
     this.objects.set(id, { ...o, pose: null, effect: true });
     return id;
   }
+  async scanTraffic() {
+    const me = this.frame.toGeo(this.ac.pos);
+    const a = this.airliner, g = this.frame.toGeo(this.airlinerPose ? this.frame.toLocal(this.airlinerPose.lat, this.airlinerPose.lon, this.airlinerPose.alt) : a.pos);
+    const att = a.attitude();
+    return [
+      { id: 1, title: 'Fake Fighter', lat: me.lat, lon: me.lon, alt: me.alt, pitch: 0, bank: 0, heading: 0, vel: this.ac.vel.slice(), agl: me.alt - 600, onGround: false, isUser: true, span: 11 },
+      { id: this.trafficId, title: 'Fake Airliner', lat: g.lat, lon: g.lon, alt: g.alt, pitch: att.theta * R2D, bank: att.phi * R2D, heading: att.psi * R2D, vel: a.vel.slice(), agl: g.alt - 600, onGround: false, isUser: false, span: 34 },
+    ];
+  }
+  freeze() {}
+  watchObject() { return null; }
+  unwatchObject() {}
+  unwatchGround() {}
   setPose(id, pose) {
+    if (id === this.trafficId) { this.airlinerPose = pose; return; }
     const o = this.objects.get(id);
     if (!o) throw new Error(`setPose on unknown object ${id}`);
     for (const k of ['lat', 'lon', 'alt', 'pitch', 'bank', 'heading']) if (!Number.isFinite(pose[k])) throw new Error(`bad pose ${k}`);

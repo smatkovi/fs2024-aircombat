@@ -1,9 +1,9 @@
 // Glue between the sim, the fight, sound and controls.
 
 import {
-  D2R, R2D, LocalFrame, bodyAxes, sub, len, angleBetween, madd, norm, dot, cross,
+  D2R, R2D, LocalFrame, bodyAxes, sub, len, angleBetween, madd, norm, dot, cross, scale,
 } from './math.js';
-import { World } from './world.js';
+import { World, Actor } from './world.js';
 import { TYPES } from './flight.js';
 import { SCENARIOS, makePlayer, makeEnemies, makeFriends, won } from './scenarios.js';
 import { leadDirection } from './ai.js';
@@ -191,6 +191,8 @@ export class Game {
     w.invulnerable = !!this.cfg.god;
     this.frame = new LocalFrame(s.lat, s.lon);
     this.chosen = {};
+    this.traffic = new Map(); // sim object id -> neutral actor
+    this.trafficT = 0;
     const ww2 = sc.era === 'ww2';
     const pg = ww2 ? this.playerGun() : null;
     const p = makePlayer(w, sc, { missiles: this.cfg.missiles, gun: pg || undefined });
@@ -246,6 +248,13 @@ export class Game {
     if (this.effects) { this.effects.removeAll(); this.effects = null; }
     if (!this.world) return;
     for (const a of this.world.actors) if (a.handle != null) this.sim.remove(a.handle);
+    // traffic: stop following it; wrecks stay where they fell (the sim
+    // does not let a client remove its traffic: ILLEGAL_OPERATION)
+    for (const a of this.traffic?.values() || []) {
+      this.sim.unwatchObject?.(a.watch);
+      if (!a.alive) this.sim.unwatchGround?.(a.trafficId);
+    }
+    this.traffic = new Map();
     this.sim.repairAll();
     this.world = null;
     this.phase = 'idle';
@@ -366,6 +375,99 @@ export class Game {
     }
   }
 
+  // The sim's own traffic (airliners, light aircraft, ...) joins the world as
+  // neutral actors: nobody targets them, but stray and aimed rounds hit them.
+  // Positions come from a scan twice a second; in between they coast.
+  trafficStep(dt) {
+    if (!this.cfg.traffic || !this.sim.scanTraffic || !this.frame) return;
+    this.trafficT -= dt;
+    if (this.trafficT > 0 || this.trafficBusy) return;
+    this.trafficT = 0.5;
+    this.trafficBusy = true;
+    const w = this.world;
+    this.sim.scanTraffic(this.cfg.trafficRadius ?? 15000)
+      .then((list) => { if (this.world === w) this.updateTraffic(list); })
+      .catch(() => {})
+      .finally(() => { this.trafficBusy = false; });
+  }
+
+  updateTraffic(list) {
+    const w = this.world;
+    const seen = new Set();
+    for (const t of list) {
+      if (t.isUser || this.sim.objects?.has(t.id) || !Number.isFinite(t.lat)) continue;
+      seen.add(t.id);
+      const pos = this.frame.toLocal(t.lat, t.lon, t.alt);
+      let a = this.traffic.get(t.id);
+      if (!a) {
+        const span = t.span > 3 && t.span < 90 ? t.span : 11;
+        const radius = Math.max(4, span / 2);
+        a = new Actor({
+          name: `traffic ${t.id}`, side: 'neutral', role: 'traffic',
+          type: radius > 10 ? TYPES.ww2_bomber : TYPES.ww2_fighter,
+          radius, hp: Math.round(Math.min(300, Math.max(30, radius * 8))),
+        });
+        a.trafficId = t.id;
+        a.title = t.title;
+        a.pos = pos;
+        w.add(a);
+        this.traffic.set(t.id, a);
+        (this.trace || this.log)(`traffic: ${t.title} (object ${t.id}, span ${span.toFixed(0)} m, ${(len(sub(pos, this.player.pos)) / 1000).toFixed(1)} km)`);
+      }
+      a.missed = 0;
+      if (!a.alive) continue; // a wreck is ours now
+      a.onGround = t.onGround;
+      a.groundAlt = t.alt - (Number.isFinite(t.agl) ? t.agl : 0);
+      const dist = len(sub(pos, this.player.pos));
+      // close traffic: follow it every frame (the velocity the sim reports
+      // for its traffic is not usable, so it comes from the positions)
+      if (!a.watch && dist < 4000 && this.sim.watchObject) a.watch = this.sim.watchObject(t.id, (q) => this.trafficPose(a, q));
+      else if (a.watch && dist > 5000) { this.sim.unwatchObject(a.watch); a.watch = null; }
+      if (!a.watch) this.trafficPose(a, t);
+    }
+    for (const [id, a] of this.traffic) {
+      if (seen.has(id) || !a.alive) continue;
+      if (++a.missed > 4) { // left the area or despawned
+        a.gone = true;
+        this.sim.unwatchObject?.(a.watch);
+        this.traffic.delete(id);
+      }
+    }
+  }
+
+  // A new position of a traffic aircraft (from a scan or every frame).
+  trafficPose(a, q) {
+    if (!a.alive || !this.frame) return;
+    const now = performance.now() / 1000;
+    const pos = this.frame.toLocal(q.lat, q.lon, q.alt);
+    if (a.seenAt != null && now - a.seenAt > 0.004) {
+      const v = scale(sub(pos, a.seenPos), 1 / (now - a.seenAt));
+      // smooth; a jump (teleport, first frames) is taken as it is
+      a.vel = len(sub(v, a.vel)) > 150 ? v : madd(scale(a.vel, 0.7), v, 0.3);
+    } else if (q.vel) a.vel = q.vel.slice();
+    a.seenAt = now;
+    a.seenPos = pos;
+    a.pos = pos;
+    const psi = q.heading * D2R, th = q.pitch * D2R, ph = q.bank * D2R;
+    const ax = bodyAxes(psi, th, ph);
+    a.f = ax.f;
+    a.u = ax.u;
+    a.att = { psi, theta: th, phi: ph };
+  }
+
+  // Shot-down traffic: freeze it so our model moves it down (airborne
+  // traffic can be frozen and moved - tested in MSFS 2024; parked traffic
+  // ignores it, so a wreck on the ground just burns where it stands).
+  trafficDown(a) {
+    if (a.handle != null || a.trafficId == null) return;
+    this.sim.unwatchObject?.(a.watch);
+    a.watch = null;
+    this.sim.freeze?.(a.trafficId);
+    if (!a.ac) return;
+    a.handle = a.trafficId; // the pose loop flies it down
+    this.sim.watchGround?.(a.trafficId, (gnd) => { a.groundAlt = gnd; });
+  }
+
   hudState() {
     const w = this.world, p = this.player;
     const msg = {
@@ -421,6 +523,7 @@ export class Game {
     this.updatePlayer(s);
     for (const g of p.guns) g.trigger = p.alive && !s.onGround && this.input.isHeld('guns');
     this.rearmStep(s, dt);
+    this.trafficStep(dt);
     const n = Math.max(1, Math.ceil(dt / (1 / 60)));
     for (let i = 0; i < n; i++) {
       if (i > 0) p.prevPos = p.pos.slice();
@@ -469,6 +572,12 @@ export class Game {
             A.say('You have been shot down.', { urgent: true });
             this.sim.text('You have been shot down.', 8);
             this.applyDamage(true);
+          } else if (e.victim.side === 'neutral') {
+            this.trafficDown(e.victim);
+            const dist = len(sub(e.victim.pos, p.pos));
+            A.play(dist < 2500 ? 'boom' : 'farBoom', dist < 2500 ? 0.8 : 0.6);
+            if (e.how !== 'ground') A.say(e.by === p ? 'You shot down a civilian.' : 'Civilian aircraft down.', { urgent: true });
+            this.log(`*** ${e.victim.title || e.victim.name} (${e.victim.name}) down (${e.how}${e.by === p ? ", by you" : e.by ? `, by ${e.by.name}` : ""})`);
           } else if (e.victim.side === 'friend') {
             A.say(`${callsign(e.victim)} is down!`, { urgent: true });
             this.log(`*** ${e.victim.name} down`);
@@ -481,7 +590,7 @@ export class Game {
             } else if (e.by?.side === 'friend') {
               A.say(`Good kill, ${callsign(e.by)}.`, { urgent: true });
             }
-            this.log(`*** ${e.victim.name} down (${e.how}${e.by === p ? ', your kill' : ''})`);
+            this.log(`*** ${e.victim.title || e.victim.name} (${e.victim.name}) down (${e.how}${e.by === p ? ", by you" : e.by ? `, by ${e.by.name}` : ""})`);
           }
           break;
         case 'falling':
@@ -597,7 +706,7 @@ export class Game {
     if (this.trace && this.traceT <= 0) {
       this.traceT = 2;
       const me = `you alt ${p.pos[2].toFixed(0)} agl ${(p.pos[2] - p.groundAlt).toFixed(0)} v ${len(p.vel).toFixed(0)} hdg ${(p.att.psi * R2D).toFixed(0)} hp ${p.hp.toFixed(0)}/${p.maxHp} ammo ${gun ? gun.ammo : '-'}`;
-      const others = w.actors.filter((a) => a !== p).map((a) => {
+      const others = w.actors.filter((a) => a !== p && !(a.side === 'neutral' && a.alive && len(sub(a.pos, p.pos)) > 3000)).map((a) => {
         const { clock, hl, dist } = clockOf(p, a);
         const st = a.gone ? 'gone' : a.alive ? (a.ai?.mode || '') : 'down';
         return `${a.name}[${a.handle ?? '-'}] ${clock}h${hl} ${dist.toFixed(0)}m alt ${a.pos[2].toFixed(0)} v ${len(a.vel).toFixed(0)} ${st}`;

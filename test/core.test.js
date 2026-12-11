@@ -144,3 +144,33 @@ test('standing on a runway rearms and repairs the player', async () => {
   assert.equal(g.player.flares, 30);
   assert.ok(said.some((t) => /Ready to go/.test(t)));
 });
+
+test('sim traffic: not a target, but rounds bring it down and it falls', () => {
+  const w = new World({ seed: 4 });
+  const p = w.add(new Actor({ name: 'p', side: 'player', type: TYPES.ww2_fighter, pos: [0, 0, 3000], vel: [0, 150, 0] }));
+  p.f = [0, 1, 0]; p.u = [0, 0, 1];
+  p.guns.push(w.newGun(GUNS.hmg6));
+  const t = w.add(new Actor({ name: 'traffic 1', side: 'neutral', type: TYPES.ww2_bomber, radius: 17, hp: 40, pos: [0, 250, 3000], vel: [0, 120, 0] }));
+  t.groundAlt = 500;
+  const e = new Actor({ name: 'e', side: 'enemy', type: TYPES.ww2_fighter });
+  e.fly([0, 3000, 3000], [0, -140, 0]);
+  w.add(e);
+  assert.ok(!w.hostilesOf(e).includes(t) && !w.hostilesOf(p).includes(t));
+  let killed = false, crashed = false;
+  for (let i = 0; i < 60 * 120 && !crashed; i++) {
+    p.prevPos = p.pos.slice();
+    p.pos = p.pos.map((x, k) => x + p.vel[k] / 60);
+    p.f = norm(sub(t.pos, p.pos));
+    p.guns[0].trigger = t.alive && i < 120;
+    w.step(1 / 60);
+    for (const x of w.drain()) {
+      if (x.type === 'kill' && x.victim === t) killed = true;
+      if (x.type === 'crash' && x.victim === t) crashed = true;
+    }
+    // traffic coasts along its velocity while alive
+    if (i === 10 && t.alive) assert.ok(t.pos[1] > 250);
+  }
+  assert.ok(killed, 'traffic shot down');
+  assert.ok(t.ac, 'our model took over');
+  assert.ok(crashed && t.pos[2] < 520, `fell to the ground (alt ${t.pos[2].toFixed(0)})`);
+});

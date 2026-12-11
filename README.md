@@ -107,6 +107,14 @@ stop on the ground counts.  When done the crew also sends the sim's own
 REPAIR_AND_REFUEL, which fixes the sim's damage model and refuels
 (ignored if the sim's realism settings forbid it).
 
+The sim's own traffic (airliners and light aircraft around you) takes
+hits too: nobody aims at it, but rounds that hit it count, it smokes, and
+when it is shot down in the air it is frozen and falls under our control
+(MSFS 2024 lets a client freeze and move airborne traffic, not parked
+traffic and not remove it - parked wrecks burn where they stand and every
+wreck stays until the flight ends).  Traffic within 4 km is followed every
+frame, the rest is scanned twice a second.  `--no-traffic` turns this off.
+
 Plane will not fly?  `aircombat status` prints engines, failures, flaps,
 gear and fuel; `aircombat repair` sends REPAIR_AND_REFUEL right away.
 `--start-agl 100` starts the fight lower than the default 300 m.
