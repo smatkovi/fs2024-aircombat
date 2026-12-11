@@ -231,7 +231,7 @@ export class Game {
       return;
     }
     if (this.cfg.effects !== false && this.sim.spawnObject) {
-      this.effects = new Effects({ sim: this.sim, frame: this.frame, log: this.log });
+      this.effects = new Effects({ sim: this.sim, frame: this.frame, log: this.log, dots: this.cfg.dots !== false, dotTraffic: this.cfg.traffic !== false });
       await this.effects.init(p);
     }
     this.phase = 'fight';

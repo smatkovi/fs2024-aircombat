@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = process.argv[2] || path.join(ROOT, 'build', 'aircombat-effects');
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 // ---- geometry --------------------------------------------------------------
 
@@ -91,7 +91,7 @@ function noise2(seed) {
   };
 }
 
-// RGBA bytes, size x size: a soft round blob.  kind: 'smoke' | 'fire' | 'tracer'
+// RGBA bytes, size x size: a soft round blob.  kind: 'smoke' | 'fire' | 'tracer' | 'dot'
 function blob(size, kind, seed) {
   const n1 = noise2(seed), n2 = noise2(seed + 7);
   const px = Buffer.alloc(size * size * 4);
@@ -102,7 +102,11 @@ function blob(size, kind, seed) {
       const r = Math.hypot(dx, dy) * 2; // 0 centre .. 1 edge
       const cloud = 0.6 * n1(u, v) + 0.4 * n2(u * 2, v * 2);
       let a, c = [255, 255, 255];
-      if (kind === 'tracer') {
+      if (kind === 'dot') {
+        // a dark, nearly hard-edged disc: a far aircraft as a speck
+        a = Math.min(1, Math.max(0, (1 - r) * 5));
+        c = [38, 40, 44];
+      } else if (kind === 'tracer') {
         // hot core, soft glow, sharp along the streak (U across, V along)
         const across = Math.abs(dx) * 2, along = Math.abs(dy) * 2;
         a = Math.max(0, 1 - across * 1.7) ** 1.4 * Math.max(0, 1 - along ** 4);
@@ -238,6 +242,13 @@ const OBJECTS = [
     id: 'smoke_dark', title: 'aircombat smoke dark', texture: 'SMOKE.PNG.DDS', tex: 'smoke',
     mesh: crossQuads(4.5),
     material: { name: 'smoke_dark', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [0.1, 0.1, 0.1, 0.75], metallicFactor: 0, roughnessFactor: 1 } },
+  },
+  {
+    // spotting dot: placed on the line of sight to a far aircraft (the
+    // XY quad faces back along +Z, which aircombat points at the target)
+    id: 'dot', title: 'aircombat dot', texture: 'DOT.PNG.DDS', tex: 'dot',
+    mesh: crossQuads(1.5),
+    material: { name: 'dot', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [1, 1, 1, 0.95], metallicFactor: 0, roughnessFactor: 1 } },
   },
   {
     id: 'fire', title: 'aircombat fire', texture: 'FIRE.PNG.DDS', tex: 'fire',

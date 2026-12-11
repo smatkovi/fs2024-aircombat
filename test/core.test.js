@@ -195,3 +195,27 @@ test('traffic that loses its engines glides down and lands on flat ground', () =
     assert.ok(!t.alive && !t.falling);
   }
 });
+
+test('spotting dots sit on the line of sight to far aircraft only', async () => {
+  const { Effects } = await import('../src/effects.js');
+  const fr = new LocalFrame(47, 11);
+  const poses = new Map();
+  let n = 0;
+  const sim = { spawnObject: async () => ++n, setPose: (o, p) => poses.set(o, p), remove() {} };
+  const fx = new Effects({ sim, frame: fr, pools: { tracer: 1, dot: 3 } });
+  const w = new World();
+  const p = w.add(new Actor({ name: 'p', side: 'player', type: TYPES.ww2_fighter, pos: [0, 0, 3000], vel: [0, 0, 0] }));
+  p.groundAlt = 500;
+  const far = w.add(new Actor({ name: 'e', side: 'enemy', type: TYPES.ww2_fighter, pos: [3000, 4000, 3000] }));
+  w.add(new Actor({ name: 'near', side: 'enemy', type: TYPES.ww2_fighter, pos: [0, 800, 3000] }));
+  await fx.init(p);
+  fx.update(w, p, 0.016);
+  const placed = fx.slots.dot.filter((s) => !s.parked);
+  assert.equal(placed.length, 1, 'only the far one gets a dot');
+  const q = poses.get(placed[0].obj);
+  const at = sub(fr.toLocal(q.lat, q.lon, q.alt), p.pos);
+  const d = len(at);
+  assert.ok(d > 1100 && d < 2500, `dot ${d.toFixed(0)} m ahead`);
+  assert.ok(angleBetween(at, sub(far.pos, p.pos)) < 0.01, 'on the line of sight');
+  assert.ok(Math.abs(q.heading - 36.87) < 0.5, `faces along the sight line (hdg ${q.heading.toFixed(1)})`);
+});

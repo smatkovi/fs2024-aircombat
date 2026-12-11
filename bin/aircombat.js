@@ -24,6 +24,7 @@ const DEFAULTS = {
   effects: true, // tracers, smoke and fire (needs the aircombat-effects package)
   hud: true, // status box over the sim (damage, ammunition, ...)
   traffic: true, // the sim's own traffic can be hit (and shot down)
+  dots: true, // far aircraft shown as dark specks (needs effects 0.3)
   hudPos: '+20+20',
   liveryTitles: false, // spawn livery-variant titles (invisible in MSFS 2024 as of 12/2026)
   growl: true,
@@ -138,6 +139,7 @@ async function main() {
   if (opt['no-effects']) cfg.effects = false;
   if (opt['no-hud']) cfg.hud = false;
   if (opt['no-traffic']) cfg.traffic = false;
+  if (opt['no-dots']) cfg.dots = false;
 
   if (!cmd || cmd === 'help' || opt.help) return usage();
 
@@ -358,7 +360,7 @@ async function main() {
       const fr = new LocalFrame(s.lat, s.lon);
       const ax = bodyAxes(s.heading * D2R, s.pitch * D2R, s.bank * D2R);
       objs.forEach((o, i) => {
-        const q = fr.toGeo(madd(madd(madd([0, 0, s.alt], ax.f, 80), ax.r, (i - 1.5) * 12), ax.u, 4));
+        const q = fr.toGeo(madd(madd(madd([0, 0, s.alt], ax.f, 80), ax.r, (i - 2) * 12), ax.u, 4));
         sim.setPose(o, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: s.pitch, bank: 0, heading: s.heading });
       });
     };
@@ -372,8 +374,8 @@ async function main() {
         console.log(`${kind}: spawn failed (${e.message}) - package installed and sim restarted?`);
       }
     }
-    console.log('left to right: tracer, light smoke, dark smoke, fire - 80 m ahead for 15 s');
-    audio.say('Look ahead. Tracer, light smoke, dark smoke, fire.', { urgent: true });
+    console.log('left to right: tracer, light smoke, dark smoke, fire, spotting dot - 80 m ahead for 15 s');
+    audio.say('Look ahead. Tracer, light smoke, dark smoke, fire, dot.', { urgent: true });
     await new Promise((r) => setTimeout(r, 15000));
     const gone = objs.splice(0);
     for (const o of gone) sim.remove(o);

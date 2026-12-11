@@ -13,16 +13,23 @@ export const EFFECT_TITLES = {
   smoke_light: 'aircombat smoke light',
   smoke_dark: 'aircombat smoke dark',
   fire: 'aircombat fire',
+  dot: 'aircombat dot',
 };
 
-const POOL = { tracer: 40, smoke_light: 40, smoke_dark: 60, fire: 30 };
+const POOL = { tracer: 40, smoke_light: 40, smoke_dark: 60, fire: 30, dot: 60 };
+
+// Spotting dots: an aircraft farther than DOT_MIN is shown as a dark speck
+// on the line of sight, DOT_DIST..2x DOT_DIST in front of you (a bit
+// farther for farther targets, so they read smaller), up to DOT_MAX.
+const DOT_MIN = 1500, DOT_DIST = 1200, DOT_MAX = 20000;
 
 export class Effects {
-  constructor({ sim, frame, log = () => {}, pools = POOL }) {
+  constructor({ sim, frame, log = () => {}, pools = POOL, dots = true, dotTraffic = true }) {
     this.sim = sim;
     this.frame = frame;
     this.log = log;
-    this.pools = pools;
+    this.pools = dots ? pools : Object.fromEntries(Object.entries(pools).filter(([k]) => k !== 'dot'));
+    this.dotTraffic = dotTraffic;
     this.slots = {}; // kind -> [{obj, until, bullet}]
     this.next = {}; // ring position per kind
     this.enabled = false;
@@ -140,6 +147,29 @@ export class Effects {
       if (this.time < k) continue;
       this.flashT.set(e.victim, this.time + 0.15);
       this.puff('fire', e.victim.pos, 0.25);
+    }
+
+    // spotting dots for far aircraft
+    const dots = this.slots.dot;
+    if (dots?.length) {
+      // the sim shows the pose one frame late: aim from where you will be
+      const eye = madd(player.pos, player.vel, dt);
+      const far = [];
+      for (const a of world.actors) {
+        if (a === player || a.gone || (a.landed && !a.alive)) continue;
+        if (a.side === 'neutral' && (!this.dotTraffic || a.onGround)) continue;
+        const d = len(sub(a.pos, eye));
+        if (d > DOT_MIN && d < DOT_MAX) far.push([a.side === 'neutral' ? d + 1e6 : d, d, a]); // fighters first
+      }
+      far.sort((x, y) => x[0] - y[0]);
+      dots.forEach((s, i) => {
+        const f = far[i];
+        if (!f) { this.park(s, player); return; }
+        const [, d, a] = f;
+        const dir = norm(sub(a.pos, eye));
+        const at = DOT_DIST * Math.min(2, (d / DOT_MIN) ** 0.25);
+        this.place(s, madd(eye, dir, at), Math.atan2(dir[0], dir[1]) * R2D, Math.asin(dir[2]) * R2D);
+      });
     }
 
     // retire expired puffs

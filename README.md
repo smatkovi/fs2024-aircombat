@@ -118,6 +118,14 @@ traffic and not remove it - parked wrecks burn where they stand and every
 wreck stays until the flight ends).  Traffic within 4 km is followed every
 frame, the rest is scanned twice a second.  `--no-traffic` turns this off.
 
+Spotting dots: an aircraft more than 1.5 km away is also drawn as a small
+dark speck on your line of sight to it (1.2-2.4 km in front of you, so it
+never hides behind its own LOD and stays visible out to 20 km) - the
+fighters first, then airborne traffic.  Needs the effects package 0.3
+(`aircombat install-effects`, sim closed); `--no-dots` turns them off.
+The dots are placed for the cockpit eye, so in an outside view they point
+slightly off.
+
 Plane will not fly?  `aircombat status` prints engines, failures, flaps,
 gear and fuel; `aircombat repair` sends REPAIR_AND_REFUEL right away.
 `--start-agl 100` starts the fight lower than the default 300 m.
