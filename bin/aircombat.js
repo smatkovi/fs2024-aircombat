@@ -80,6 +80,7 @@ commands:
   vistest                 five ways of inserting an aircraft (A-E): which one can you see?
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
+  lod [desktop [vr]]      show/set the sim's object level of detail (sim closed), e.g. lod 3 2
   install-effects         build the tracer/smoke package and put it into the Community folder
   effecttest              show the four effect objects 80 m in front of you
   selftest                run all scenarios headless (no sim)
@@ -246,6 +247,36 @@ async function main() {
     audio.stop();
     sim.close();
     setTimeout(() => process.exit(0), 300);
+    return;
+  }
+
+  if (cmd === 'lod') {
+    // object level of detail (how far away objects, aircraft included, are
+    // drawn in detail) beyond the menu maximum of 200: aircombat lod 3 [vr]
+    const desk = Number(pos[1]), vr = pos[2] != null ? Number(pos[2]) : null;
+    const vdf = path.join(os.homedir(), '.local/share/Steam/steamapps/libraryfolders.vdf');
+    const libs = fs.existsSync(vdf) ? [...fs.readFileSync(vdf, 'utf8').matchAll(/"path"\s+"([^"]+)"/g)].map((m) => m[1]) : [];
+    const cfgFile = opt.usercfg || libs.map((l) => path.join(l, 'steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/UserCfg.opt')).find((f) => fs.existsSync(f));
+    if (!cfgFile) { console.error('UserCfg.opt not found; pass --usercfg=...'); process.exit(1); }
+    let txt = fs.readFileSync(cfgFile, 'utf8');
+    const show = () => {
+      const sec = (name) => { const m = txt.match(new RegExp(`\\{${name}[\\s\\S]*?\\{ObjectsLoD\\s+LoDFactor ([\\d.]+)`)); return m ? m[1] : '?'; };
+      console.log(`objects LoD: desktop ${sec('Graphics\\b')}, VR ${sec('GraphicsVR')}`);
+    };
+    show();
+    if (!Number.isFinite(desk)) return;
+    const running = fs.readdirSync('/proc').some((p) => /^\d+$/.test(p) && (() => { try { const c = fs.readFileSync(`/proc/${p}/cmdline`, 'utf8'); return c.includes('FlightSimulator2024.exe') && !c.includes('bash'); } catch { return false; } })());
+    if (running && !opt.force) { console.error('the sim is running and would overwrite this on exit; close it first (or --force)'); process.exit(1); }
+    const bak = `${cfgFile}.aircombat-bak`;
+    if (!fs.existsSync(bak)) fs.copyFileSync(cfgFile, bak);
+    const set = (section, val) => {
+      txt = txt.replace(new RegExp(`(\\{${section}[\\s\\S]*?\\{ObjectsLoD\\s+LoDFactor )([\\d.]+)`), (m, a) => a + val.toFixed(6));
+    };
+    set('Graphics\\b', desk);
+    if (vr != null && Number.isFinite(vr)) set('GraphicsVR', vr);
+    fs.writeFileSync(cfgFile, txt);
+    show();
+    console.log(`backup: ${bak}`);
     return;
   }
 
