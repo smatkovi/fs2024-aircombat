@@ -249,7 +249,7 @@ const OBJECTS = [
     // spotting dot: placed on the line of sight to a far aircraft (the
     // XY quad faces back along +Z, which aircombat points at the target)
     id: 'dot', title: 'aircombat dot', texture: 'DOT.PNG.DDS', tex: 'dot',
-    mesh: crossQuads(1.5),
+    mesh: crossQuads(3.0), // ~3.5 px at 10 km on a 1080p screen (the dot sits 1.75 km ahead)
     material: { name: 'dot', doubleSided: true, alphaMode: 'BLEND', pbrMetallicRoughness: { ...tex, baseColorFactor: [1, 1, 1, 0.95], metallicFactor: 0, roughnessFactor: 1 } },
   },
   {

@@ -63,6 +63,9 @@ export class Effects {
     await Promise.all(jobs);
     this.enabled = true;
     this.log(`effects: ${Object.entries(this.slots).map(([k, v]) => `${v.length} ${k}`).join(', ')}`);
+    if ('dot' in this.pools && !(this.slots.dot || []).length) {
+      this.log('spotting dots OFF: the installed aircombat package has no dot object (too old). Close the sim and run: aircombat install');
+    }
     return true;
   }
 
@@ -167,7 +170,7 @@ export class Effects {
         if (!f) { this.park(s, player); return; }
         const [, d, a] = f;
         const dir = norm(sub(a.pos, eye));
-        const at = DOT_DIST * Math.min(2, (d / DOT_MIN) ** 0.25);
+        const at = DOT_DIST * Math.min(2, (d / DOT_MIN) ** 0.2);
         this.place(s, madd(eye, dir, at), Math.atan2(dir[0], dir[1]) * R2D, Math.asin(dir[2]) * R2D);
       });
     }
