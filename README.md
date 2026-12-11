@@ -97,11 +97,14 @@ with a static port above 1024, set `"port"` in the config.
    200 km/h, then spawns the fight around you.
 3. Fight.  Ctrl+C ends it and removes the enemies.
 
-Out of ammunition?  Land, stop on a runway and wait: after 3 s the ground
-crew rearms you (guns, missiles, flares) over 15 s, shown as `REARMING n%`
-in the status box.  Rolling off early keeps what was loaded so far.  If
-the sim does not report the `ON ANY RUNWAY` variable, any full stop on the
-ground counts.
+Out of ammunition or badly hit?  Land, stop on a runway and wait: after
+3 s the ground crew rearms you (guns, missiles, flares) and patches the
+hull, 15 s plus up to 40 s more for a wreck, shown as `GROUND CREW n%` in
+the status box.  Hydraulic and electrical failures set by the damage are
+undone as the hull is repaired.  Rolling off early keeps what is done so
+far.  If the sim does not report the `ON ANY RUNWAY` variable, any full
+stop on the ground counts.  Damage the sim itself models (crash damage,
+an overheated engine) is not touched.
 
 Controls (default, change them in the config):
 
