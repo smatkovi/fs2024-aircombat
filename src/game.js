@@ -95,8 +95,12 @@ export class Game {
   friendModel() {
     const cat = this.catalog || [];
     const base = this.playerTitle.replace(/\s*['"].*$/, '').trim();
-    const same = cat.filter((c) => c.title !== this.playerTitle && base && c.title.startsWith(base));
-    if (same.length) return same[Math.floor(Math.random() * same.length)];
+    if (this.cfg.liveryTitles) {
+      const same = cat.filter((c) => c.title !== this.playerTitle && base && c.title.startsWith(base));
+      if (same.length) return same[Math.floor(Math.random() * same.length)];
+    } else if (base && cat.some((c) => c.title === base)) {
+      return { title: base, livery: '' };
+    }
     if (this.scenario?.era === 'jet') return this.pickModel('jet_fighter');
     const own = cat.find((c) => c.title === this.playerTitle);
     return { title: this.playerTitle, livery: own ? own.livery : '' };
@@ -111,7 +115,13 @@ export class Game {
       // "Passive" variants are the sim's own lightweight AI models
       const passive = hits.filter((c) => /passive/i.test(c.title));
       if (passive.length) hits = passive;
-      return hits[Math.floor(Math.random() * hits.length)];
+      if (this.cfg.liveryTitles) return hits[Math.floor(Math.random() * hits.length)];
+      // MSFS 2024 creates but does not draw aircraft spawned by a livery
+      // variant's title ("... Passive Voodoo", "BF 109G-6 'Yellow 6'"); the
+      // base title (the shortest one) renders.  Tested 2026-12-10/11.
+      const shortest = Math.min(...hits.map((c) => c.title.length));
+      const base = hits.filter((c) => c.title.length === shortest);
+      return { title: base[0].title, livery: '' };
     };
     if (want) {
       const exact = cat.find((c) => c.title === want);

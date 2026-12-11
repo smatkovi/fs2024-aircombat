@@ -21,6 +21,7 @@ const DEFAULTS = {
   loop: false,
   aimTone: true,
   stallWarning: true,
+  liveryTitles: false, // spawn livery-variant titles (invisible in MSFS 2024 as of 12/2026)
   growl: true,
   callouts: true,
   voice: true,
