@@ -326,7 +326,7 @@ async function main() {
     };
     sim.startPlayerStream();
     while (!last) await new Promise((r) => setTimeout(r, 100));
-    console.log(`model: ${m.title}; straight ahead, slightly above the horizon, ${hold} s per step`);
+    console.log(`model: ${m.title}; 2 degrees above your nose, ${hold} s per step - fly straight and level`);
     dist = steps[0] * 1000;
     try {
       obj = await sim.spawn({ title: m.title, livery: m.livery, lat: last.lat, lon: last.lon, alt: last.alt + 50, heading: last.heading, kt: Math.hypot(...last.vel) / 0.514444, tail: 'RANGE' });
