@@ -1,0 +1,173 @@
+{
+ "asset": {
+  "generator": "aircombat",
+  "version": "2.0",
+  "extensions": {
+   "ASOBO_asset_optimized": {
+    "BoundingBoxMax": [
+     0.12,
+     0.12,
+     3
+    ],
+    "BoundingBoxMin": [
+     -0.12,
+     -0.12,
+     -3
+    ],
+    "MajorVersion": 4,
+    "MinorVersion": 4
+   },
+   "ASOBO_normal_map_convention": {
+    "tangent_space_convention": "DirectX"
+   }
+  }
+ },
+ "extensionsUsed": [
+  "ASOBO_normal_map_convention",
+  "ASOBO_asset_optimized"
+ ],
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "tracer",
+   "mesh": 0
+  }
+ ],
+ "materials": [
+  {
+   "name": "tracer",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     1,
+     0.8,
+     0.35,
+     1
+    ],
+    "metallicFactor": 0,
+    "roughnessFactor": 1
+   },
+   "emissiveFactor": [
+    1,
+    0.65,
+    0.2
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "tracer",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "TANGENT": 1,
+      "NORMAL": 2,
+      "TEXCOORD_0": 3,
+      "TEXCOORD_1": 4,
+      "COLOR_0": 5
+     },
+     "indices": 6,
+     "mode": 4,
+     "material": 0,
+     "extras": {
+      "ASOBO_primitive": {
+       "PrimitiveCount": 80,
+       "VertexType": "VTX",
+       "VertexVersion": 2
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 42,
+   "type": "VEC3",
+   "min": [
+    -0.12,
+    -0.12,
+    -3
+   ],
+   "max": [
+    0.12,
+    0.12,
+    3
+   ]
+  },
+  {
+   "bufferView": 0,
+   "byteOffset": 12,
+   "componentType": 5120,
+   "count": 42,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 0,
+   "byteOffset": 16,
+   "componentType": 5120,
+   "count": 42,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 0,
+   "byteOffset": 20,
+   "componentType": 5122,
+   "count": 42,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 0,
+   "byteOffset": 24,
+   "componentType": 5122,
+   "count": 42,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 0,
+   "byteOffset": 28,
+   "componentType": 5123,
+   "count": 42,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5123,
+   "count": 240,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 1512,
+   "byteStride": 36,
+   "target": 34962,
+   "name": "BufferViewVertexND"
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1512,
+   "byteLength": 480,
+   "target": 34963,
+   "name": "BufferViewIndex"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 1992,
+   "uri": "tracer.bin"
+  }
+ ]
+}

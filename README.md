@@ -45,7 +45,17 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
   electrics at 80 % and the engine(s) when shot down, with "You're hit" /
   "Heavy damage" call-outs.  Everything is
   repaired when the scenario ends or the program quits.
-* **Sound instead of a HUD**: gunfire, hit ticks, explosions, missile launch;
+* **Tracers, smoke and fire**: every fifth round is a glowing tracer streak,
+  aircraft trail light smoke from 40 % damage and black smoke and fire from
+  75 % and when going down, hits flash.  These are drawn with the objects of
+  a small Community package that `aircombat install-effects` builds (on
+  Linux, no SDK tools needed) and copies into the sim; restart the sim once
+  afterwards.
+* **Status box**: hull and ammunition bars, missiles/flares, wingmen,
+  bandits, kills, the nearest bandit and warnings (missile, stall, pull up)
+  in a small always-on-top window in the top-left corner (`hudPos`,
+  `--no-hud`).
+* **Sound cues**: gunfire, hit ticks, explosions, missile launch;
   a **gun aim tone** that beeps faster and higher as your lead solution
   closes and turns steady when bullets would hit; the **missile seeker
   growl** (low = target in the cone, high tone = locked); a **missile warning**

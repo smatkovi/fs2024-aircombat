@@ -51,6 +51,8 @@ export class Gun {
     this.trigger = false;
     this.rand = rand;
     this.elev = gunElevation(def);
+    this.fired = 0;
+    this.tracerEvery = def.tracerEvery ?? 5;
   }
   // Emits bullets for this step; returns the number fired.
   update(dt, shooter, world, aim = null) {
@@ -72,7 +74,8 @@ export class Gun {
       const bd = norm(add(dir, add(scale(right, this.rand.gauss() * d.disp), scale(up, this.rand.gauss() * d.disp))));
       const vel = add(shooter.vel, scale(bd, d.mv));
       const pos = madd(madd(shooter.pos, shooter.f, shooter.radius * 0.6), vel, dt * frac);
-      world.bullets.push({ pos, vel, owner: shooter, dmg: d.dmg, k: d.k, t: 0, life: (d.range / d.mv) * BULLET_LIFE_EXTRA + 0.3 });
+      const tracer = this.tracerEvery > 0 && this.fired++ % this.tracerEvery === 0;
+      world.bullets.push({ pos, vel, owner: shooter, dmg: d.dmg, k: d.k, t: 0, life: (d.range / d.mv) * BULLET_LIFE_EXTRA + 0.3, tracer });
     }
     this.ammo -= n;
     return n;

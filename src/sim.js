@@ -228,6 +228,23 @@ export class Sim {
     return obj;
   }
 
+  // A SimObject that is not an aircraft (the aircombat-effects objects).
+  async spawnObject({ title, lat, lon, alt, heading = 0 }) {
+    const pos = new InitPosition();
+    Object.assign(pos, { latitude: lat, longitude: lon, altitude: alt / 0.3048, pitch: 0, bank: 0, heading, onGround: false, airspeed: 0 });
+    const id = this.nextSpawn++;
+    const wait = new Promise((resolve, reject) => {
+      this.spawnWait.set(id, { resolve, reject });
+      setTimeout(() => {
+        if (this.spawnWait.has(id)) { this.spawnWait.delete(id); reject(new Error('spawn timeout')); }
+      }, 10000);
+    });
+    this.track(this.h.aICreateSimulatedObjectEx1(title, '', pos, id), `spawn ${id} ${title}`);
+    const obj = await wait;
+    this.objects.add(obj);
+    return obj;
+  }
+
   send(obj, name, data = 0) {
     const s = this.h.transmitClientEvent(obj, this.ev[name], data, PRIORITY_HIGHEST, EventFlag.EVENT_FLAG_GROUPID_IS_PRIORITY);
     this.track(s, `${name} -> ${obj}`);

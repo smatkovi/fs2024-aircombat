@@ -7,6 +7,7 @@ import { World } from './world.js';
 import { SCENARIOS, makePlayer, makeEnemies, makeFriends, won } from './scenarios.js';
 import { leadDirection } from './ai.js';
 import { irLock, GUNS } from './weapons.js';
+import { Effects } from './effects.js';
 
 // Enemy models: lists of patterns in order of preference.  The first entry
 // with an installed match is used for the whole flight (random livery).
@@ -50,8 +51,11 @@ const callsign = (a) => {
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
 export class Game {
-  constructor({ sim, audio, input, cfg, log = console.log, status = null, trace = null }) {
+  constructor({ sim, audio, input, cfg, log = console.log, status = null, trace = null, hud = null }) {
     this.trace = trace;
+    this.hud = hud;
+    this.hudT = 0;
+    this.warnings = {};
     this.sim = sim;
     this.audio = audio;
     this.input = input;
@@ -215,6 +219,10 @@ export class Game {
       this.world = null;
       return;
     }
+    if (this.cfg.effects !== false && this.sim.spawnObject) {
+      this.effects = new Effects({ sim: this.sim, frame: this.frame, log: this.log });
+      await this.effects.init(p);
+    }
     this.phase = 'fight';
     this.startTime = w.time;
     this.nextCallout = 4;
@@ -226,6 +234,7 @@ export class Game {
   stop() {
     this.startToken = (this.startToken || 0) + 1;
     if (this.phase === 'waiting') this.phase = 'idle';
+    if (this.effects) { this.effects.removeAll(); this.effects = null; }
     if (!this.world) return;
     for (const a of this.world.actors) if (a.handle != null) this.sim.remove(a.handle);
     this.sim.repairAll();
@@ -293,11 +302,46 @@ export class Game {
     if (s.stallWarn) k = Math.max(k, 0.8);
     if (k > 0) A.setTone('stall', { freq: 160, gain: 0.16, pulse: 3 + 9 * k, wobble: 0.15 });
     else A.setTone('stall', { gain: 0 });
+    this.warnings.stall = k >= 0.5;
     this.stallT = (this.stallT || 0) - dt;
     if (k >= 0.75 && this.stallT <= 0) {
       this.stallT = 2;
       A.say('Stall! Stall! Push forward!', { urgent: true });
     }
+  }
+
+  hudState() {
+    const w = this.world, p = this.player;
+    const msg = {
+      idle: 'aircombat', waiting: 'WAITING - climb above 300 m', spawning: 'SPAWNING ...',
+      fight: (this.scenario?.title || '').toUpperCase(), won: 'MISSION COMPLETE', lost: 'SHOT DOWN',
+    }[this.phase] || '';
+    const out = { msg };
+    const warn = [];
+    if (this.warnings.missile) warn.push('MISSILE!');
+    if (this.warnings.stall) warn.push('STALL');
+    if (this.warnings.terrain) warn.push('PULL UP');
+    if (warn.length) out.warn = warn.join('  ');
+    if (!w || !p) return out;
+    const gun = p.guns[0];
+    out.hp = p.hp / p.maxHp;
+    if (gun) { out.ammo = gun.ammo; out.ammoMax = gun.def.ammo; }
+    if (this.scenario.era === 'jet') { out.missiles = p.missiles; out.flares = p.flares; }
+    const wing = w.friends();
+    if (wing.length) out.wing = `${wing.filter((a) => a.alive).length}/${wing.length}`;
+    const en = w.enemies();
+    out.bandits = `${en.filter((a) => a.alive).length}/${en.length}`;
+    out.kills = this.kills;
+    let near = null, nd = Infinity;
+    for (const e of w.liveEnemies()) {
+      const d = len(sub(e.pos, p.pos));
+      if (d < nd) { nd = d; near = e; }
+    }
+    if (near) {
+      const { clock, hl } = clockOf(p, near);
+      out.target = `BANDIT ${clock}h${hl.toUpperCase()}  ${(nd / 1000).toFixed(1)} km  HULL ${Math.round((near.hp / near.maxHp) * 100)}%`;
+    }
+    return out;
   }
 
   onPlayer(s) {
@@ -306,6 +350,11 @@ export class Game {
     let dt = this.lastT == null ? 0 : now - this.lastT;
     this.lastT = now;
     if (!this.sim.paused) this.stallCue(s, Math.min(dt, 0.1));
+    this.hudT -= Math.min(dt, 0.1);
+    if (this.hud && this.hudT <= 0) {
+      this.hudT = 0.2;
+      this.hud(this.hudState());
+    }
     const w = this.world;
     if (!w || this.phase === 'spawning' || this.sim.paused) return;
     dt = Math.min(dt, 0.1) * (s.rate || 1);
@@ -319,7 +368,9 @@ export class Game {
       if (i > 0) p.prevPos = p.pos.slice();
       w.step(dt / n);
     }
-    this.handleEvents(w.drain());
+    const events = w.drain();
+    this.handleEvents(events);
+    if (this.effects) this.effects.update(w, p, dt, events);
     for (const a of w.actors) {
       if (a === p || a.handle == null) continue;
       if (a.gone) {
@@ -450,6 +501,7 @@ export class Game {
 
     // missile warning
     const threat = w.missiles.filter((m) => m.target === p && !m.decoy && !m.lost);
+    this.warnings.missile = threat.length > 0;
     if (threat.length) {
       const tti = Math.min(...threat.map((m) => len(sub(m.pos, p.pos)) / Math.max(len(sub(m.vel, p.vel)), 50)));
       A.setTone('warn', { freq: 900, warnAlt: 1.35, gain: 0.14, pulse: Math.min(4 + 30 / Math.max(tti, 0.5), 25) });
@@ -459,7 +511,8 @@ export class Game {
     this.pullUpT = (this.pullUpT || 0) - dt;
     const agl = p.pos[2] - p.groundAlt;
     const sink = -p.vel[2];
-    if (this.pullUpT <= 0 && !p.onGround && sink > 5 && (agl < 120 || agl < sink * 6)) {
+    this.warnings.terrain = !p.onGround && sink > 5 && (agl < 120 || agl < sink * 6);
+    if (this.pullUpT <= 0 && this.warnings.terrain) {
       this.pullUpT = 2.5;
       A.say('Pull up! Pull up!', { urgent: true });
     }

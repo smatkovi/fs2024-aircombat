@@ -1,0 +1,104 @@
+{
+  "content": [
+    {
+      "path": "SimObjects/Misc/aircombat_fire/model/fire.bin",
+      "size": 7752,
+      "date": 134414472000651020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_fire/model/fire.gltf",
+      "size": 2515,
+      "date": 134414472000651020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_fire/model/fire.xml",
+      "size": 137,
+      "date": 134414472000631020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_fire/model/model.cfg",
+      "size": 27,
+      "date": 134414472000631020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_fire/sim.cfg",
+      "size": 152,
+      "date": 134414472000631020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_dark/model/model.cfg",
+      "size": 33,
+      "date": 134414472000621010
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_dark/model/smoke_dark.bin",
+      "size": 7752,
+      "date": 134414472000631020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_dark/model/smoke_dark.gltf",
+      "size": 2487,
+      "date": 134414472000631020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_dark/model/smoke_dark.xml",
+      "size": 143,
+      "date": 134414472000621010
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_dark/sim.cfg",
+      "size": 158,
+      "date": 134414472000621010
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_light/model/model.cfg",
+      "size": 34,
+      "date": 134414472000591000
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_light/model/smoke_light.bin",
+      "size": 7752,
+      "date": 134414472000621010
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_light/model/smoke_light.gltf",
+      "size": 2492,
+      "date": 134414472000621010
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_light/model/smoke_light.xml",
+      "size": 144,
+      "date": 134414472000591000
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_smoke_light/sim.cfg",
+      "size": 159,
+      "date": 134414472000591000
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_tracer/model/model.cfg",
+      "size": 29,
+      "date": 134414472000581020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_tracer/model/tracer.bin",
+      "size": 1992,
+      "date": 134414472000591000
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_tracer/model/tracer.gltf",
+      "size": 2486,
+      "date": 134414472000591000
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_tracer/model/tracer.xml",
+      "size": 139,
+      "date": 134414472000581020
+    },
+    {
+      "path": "SimObjects/Misc/aircombat_tracer/sim.cfg",
+      "size": 154,
+      "date": 134414472000581020
+    }
+  ]
+}

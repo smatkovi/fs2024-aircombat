@@ -29,7 +29,7 @@ export class FakeSim {
     // chase the nearest object (poses arrive in geo, convert back)
     let best = null, bd = Infinity;
     for (const o of this.objects.values()) {
-      if (!o.pose) continue;
+      if (!o.pose || o.effect) continue;
       const q = this.frame.toLocal(o.pose.lat, o.pose.lon, o.pose.alt);
       const d = len(sub(q, ac.pos));
       if (d < bd) { bd = d; best = q; }
@@ -58,6 +58,11 @@ export class FakeSim {
   async spawn(o) {
     const id = this.nextObj++;
     this.objects.set(id, { ...o, pose: null });
+    return id;
+  }
+  async spawnObject(o) {
+    const id = this.nextObj++;
+    this.objects.set(id, { ...o, pose: null, effect: true });
     return id;
   }
   setPose(id, pose) {

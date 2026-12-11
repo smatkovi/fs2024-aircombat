@@ -21,6 +21,9 @@ const DEFAULTS = {
   loop: false,
   aimTone: true,
   stallWarning: true,
+  effects: true, // tracers, smoke and fire (needs the aircombat-effects package)
+  hud: true, // status box over the sim (damage, ammunition, ...)
+  hudPos: '+20+20',
   liveryTitles: false, // spawn livery-variant titles (invisible in MSFS 2024 as of 12/2026)
   growl: true,
   callouts: true,
@@ -77,6 +80,7 @@ commands:
   vistest                 five ways of inserting an aircraft (A-E): which one can you see?
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
+  install-effects         build the tracer/smoke package and put it into the Community folder
   selftest                run all scenarios headless (no sim)
 
 options for play:
@@ -85,7 +89,8 @@ options for play:
   --enemies N                  N extra enemy fighters
   --god                        you can't be hurt
   --loop                       restart the scenario after it ends
-  --no-voice  --no-failures  --no-aimtone  --no-stall  --fake (no sim, bot pilot)
+  --no-voice  --no-failures  --no-aimtone  --no-stall  --no-effects  --no-hud
+  --fake (no sim, bot pilot)
 
 config: ${CFG_PATH}`);
 }
@@ -124,6 +129,8 @@ async function main() {
   if (opt['no-failures']) cfg.failures = false;
   if (opt['no-aimtone']) cfg.aimTone = false;
   if (opt['no-stall']) cfg.stallWarning = false;
+  if (opt['no-effects']) cfg.effects = false;
+  if (opt['no-hud']) cfg.hud = false;
 
   if (!cmd || cmd === 'help' || opt.help) return usage();
 
@@ -241,6 +248,30 @@ async function main() {
     return;
   }
 
+  if (cmd === 'install-effects') {
+    // build the effects package and copy it into the sim's Community folder
+    const { build } = await import('../tools/build-effects.js');
+    const pkg = build();
+    let community = opt.community;
+    if (!community) {
+      const vdf = path.join(os.homedir(), '.local/share/Steam/steamapps/libraryfolders.vdf');
+      const libs = fs.existsSync(vdf) ? [...fs.readFileSync(vdf, 'utf8').matchAll(/"path"\s+"([^"]+)"/g)].map((m) => m[1]) : [];
+      for (const lib of libs) {
+        const c = path.join(lib, 'steamapps/compatdata/2537590/pfx/drive_c/users/steamuser/AppData/Roaming/Microsoft Flight Simulator 2024/Packages/Community');
+        if (fs.existsSync(c)) community = c;
+      }
+    }
+    if (!community) {
+      console.error('Community folder not found; pass --community=/path/to/Packages/Community');
+      process.exit(1);
+    }
+    const dest = path.join(community, 'aircombat-effects');
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.cpSync(pkg, dest, { recursive: true });
+    console.log(`installed ${dest}\nRestart the sim to load it.`);
+    return;
+  }
+
   if (cmd === 'vistest') {
     // Which way of putting an aircraft into the sim makes it visible?
     // Variants A-E, 12 s each, announced by voice and in the terminal.
@@ -355,7 +386,18 @@ async function main() {
     };
     process.on('uncaughtException', (e) => { toFile(`CRASH ${e.stack}`); console.error(e); process.exit(1); });
     process.on('unhandledRejection', (e) => { toFile(`CRASH ${e?.stack || e}`); console.error(e); });
-    const game = new Game({ sim, audio, input, cfg, log, status, trace: toFile });
+    // status box over the sim
+    let hud = null, hudProc = null;
+    if (cfg.hud && process.env.DISPLAY) {
+      const { spawn } = await import('node:child_process');
+      const { fileURLToPath } = await import('node:url');
+      const hudPy = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'hud.py');
+      hudProc = spawn('python3', [hudPy, cfg.hudPos], { stdio: ['pipe', 'ignore', 'inherit'] });
+      hudProc.on('error', () => { hudProc = null; });
+      hudProc.stdin.on('error', () => { hudProc = null; });
+      hud = (state) => { if (hudProc) hudProc.stdin.write(`${JSON.stringify(state)}\n`); };
+    }
+    const game = new Game({ sim, audio, input, cfg, log, status, trace: toFile, hud });
     let quitting = false;
     const quit = (code = 0) => {
       if (quitting) return;
@@ -363,7 +405,7 @@ async function main() {
       log('cleaning up');
       game.stop();
       sim.cleanup?.();
-      setTimeout(() => { audio.stop(); input.stop(); sim.close(); process.exit(code); }, 300);
+      setTimeout(() => { audio.stop(); input.stop(); hudProc?.stdin.end(); sim.close(); process.exit(code); }, 300);
     };
     process.on('SIGINT', () => quit(0));
     process.on('SIGTERM', () => quit(0));
