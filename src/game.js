@@ -252,7 +252,7 @@ export class Game {
     // does not let a client remove its traffic: ILLEGAL_OPERATION)
     for (const a of this.traffic?.values() || []) {
       this.sim.unwatchObject?.(a.watch);
-      if (!a.alive) this.sim.unwatchGround?.(a.trafficId);
+      this.sim.unwatchGround?.(a.trafficId);
     }
     this.traffic = new Map();
     this.sim.repairAll();
@@ -415,7 +415,7 @@ export class Game {
         (this.trace || this.log)(`traffic: ${t.title} (object ${t.id}, span ${span.toFixed(0)} m, ${(len(sub(pos, this.player.pos)) / 1000).toFixed(1)} km)`);
       }
       a.missed = 0;
-      if (!a.alive) continue; // a wreck is ours now
+      if (!a.alive || a.ac || a.landed) continue; // ours now (gliding, landed or a wreck)
       a.onGround = t.onGround;
       a.groundAlt = t.alt - (Number.isFinite(t.agl) ? t.agl : 0);
       const dist = len(sub(pos, this.player.pos));
@@ -437,7 +437,7 @@ export class Game {
 
   // A new position of a traffic aircraft (from a scan or every frame).
   trafficPose(a, q) {
-    if (!a.alive || !this.frame) return;
+    if (!a.alive || a.ac || a.landed || !this.frame) return;
     const now = performance.now() / 1000;
     const pos = this.frame.toLocal(q.lat, q.lon, q.alt);
     if (a.seenAt != null && now - a.seenAt > 0.004) {
@@ -455,7 +455,7 @@ export class Game {
     a.att = { psi, theta: th, phi: ph };
   }
 
-  // Shot-down traffic: freeze it so our model moves it down (airborne
+  // Shot-down or engine-out traffic: freeze it so our model moves it down (airborne
   // traffic can be frozen and moved - tested in MSFS 2024; parked traffic
   // ignores it, so a wreck on the ground just burns where it stands).
   trafficDown(a) {
@@ -576,7 +576,8 @@ export class Game {
             this.trafficDown(e.victim);
             const dist = len(sub(e.victim.pos, p.pos));
             A.play(dist < 2500 ? 'boom' : 'farBoom', dist < 2500 ? 0.8 : 0.6);
-            if (e.how !== 'ground') A.say(e.by === p ? 'You shot down a civilian.' : 'Civilian aircraft down.', { urgent: true });
+            if (e.how === 'ground') A.say('Civilian crashed.', { urgent: true });
+            else A.say(e.by === p ? 'You shot down a civilian.' : 'Civilian aircraft down.', { urgent: true });
             this.log(`*** ${e.victim.title || e.victim.name} (${e.victim.name}) down (${e.how}${e.by === p ? ", by you" : e.by ? `, by ${e.by.name}` : ""})`);
           } else if (e.victim.side === 'friend') {
             A.say(`${callsign(e.victim)} is down!`, { urgent: true });
@@ -592,6 +593,15 @@ export class Game {
             }
             this.log(`*** ${e.victim.title || e.victim.name} (${e.victim.name}) down (${e.how}${e.by === p ? ", by you" : e.by ? `, by ${e.by.name}` : ""})`);
           }
+          break;
+        case 'engine-out':
+          this.trafficDown(e.victim);
+          A.say('Civilian lost its engines. It is going down.', { urgent: true });
+          this.log(`*** ${e.victim.title} (${e.victim.name}) engines out, gliding${e.by === p ? ' - your hits' : ''}`);
+          break;
+        case 'landed':
+          A.say('The civilian made it down.', { urgent: true });
+          this.log(`*** ${e.victim.title} (${e.victim.name}) forced landing`);
           break;
         case 'falling':
           if (e.victim.handle != null) this.sim.smoke(e.victim.handle, true);

@@ -284,3 +284,30 @@ export class BomberAI {
     }
   }
 }
+
+// A traffic aircraft that lost its engines: wings level on its heading, the
+// nose set for a glide a bit above the stall speed, a flare just above the
+// ground.  World.step decides at touchdown whether that was a landing.
+export class GliderAI {
+  constructor(me) {
+    this.me = me;
+    this.forcedLanding = true;
+    this.mode = 'glide';
+    const v = me.ac.vel;
+    this.dir = norm([v[0], v[1], 0]);
+    if (len(this.dir) < 0.5) this.dir = norm([me.f[0], me.f[1], 0]);
+  }
+
+  update(dt, world) {
+    const me = this.me, ac = me.ac;
+    ac.throttle = 0;
+    const v = ac.speed();
+    const vt = 1.35 * me.type.vmin;
+    const agl = me.pos[2] - me.groundAlt;
+    // glide path: nose up to bleed off excess speed, down when slow
+    let slope = clamp(-0.07 + 0.008 * (v - vt), -0.25, 0.1);
+    if (agl < 40) { slope = Math.max(slope, -0.04); this.mode = 'flare'; }
+    if (agl < 12) slope = Math.max(slope, -0.012);
+    ac.steerToward(norm([this.dir[0], this.dir[1], slope]), 1.2, 1.6);
+  }
+}

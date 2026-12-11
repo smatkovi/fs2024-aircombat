@@ -174,3 +174,24 @@ test('sim traffic: not a target, but rounds bring it down and it falls', () => {
   assert.ok(t.ac, 'our model took over');
   assert.ok(crashed && t.pos[2] < 520, `fell to the ground (alt ${t.pos[2].toFixed(0)})`);
 });
+
+test('traffic that loses its engines glides down and lands on flat ground', () => {
+  for (const type of [TYPES.ww2_bomber, TYPES.ww2_fighter]) {
+    const w = new World({ seed: 9 });
+    const t = w.add(new Actor({ name: 'traffic 2', side: 'neutral', type, radius: 15, hp: 100, pos: [0, 0, 1500], vel: [0, 110, 0] }));
+    t.groundAlt = 500;
+    const ev = [];
+    w.damage(t, 40, null, 'gun');
+    assert.ok(!t.ac, 'still the sim\'s at 40 %');
+    w.damage(t, 15, null, 'gun');
+    assert.ok(t.ac && t.ai && t.alive, 'engines out at 55 %: ours, gliding');
+    for (let i = 0; i < 60 * 300 && !t.landed; i++) { w.step(1 / 60); ev.push(...w.drain()); }
+    assert.ok(t.landed && t.alive, `${type.label}: landed (alt ${t.pos[2].toFixed(0)}, ${ev.map((e) => e.type).join(',')})`);
+    for (let i = 0; i < 60 * 60; i++) w.step(1 / 60);
+    assert.equal(len(t.vel), 0, 'rolled out and stopped');
+    assert.ok(Math.abs(t.pos[2] - 501) < 0.01);
+    // shot on the ground it burns where it stands
+    w.damage(t, 1000, null, 'gun');
+    assert.ok(!t.alive && !t.falling);
+  }
+});

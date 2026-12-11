@@ -109,7 +109,10 @@ REPAIR_AND_REFUEL, which fixes the sim's damage model and refuels
 
 The sim's own traffic (airliners and light aircraft around you) takes
 hits too: nobody aims at it, but rounds that hit it count, it smokes, and
-when it is shot down in the air it is frozen and falls under our control
+from half damage its engines are out: it is frozen and glides down under
+our control (about 13:1, a flare just above the ground; a gentle, wings
+level touchdown is a forced landing and it rolls out, otherwise it
+crashes); shot down in the air it falls
 (MSFS 2024 lets a client freeze and move airborne traffic, not parked
 traffic and not remove it - parked wrecks burn where they stand and every
 wreck stays until the flight ends).  Traffic within 4 km is followed every

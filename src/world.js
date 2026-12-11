@@ -4,9 +4,11 @@
 
 import { add, sub, scale, norm, len, madd, rng, cross } from './math.js';
 import { Aircraft } from './flight.js';
+import { GliderAI } from './ai.js';
 import { Gun, MISSILES, Missile, irLock, stepBullets, stepMissiles, stepFlares, dropFlares } from './weapons.js';
 
 let nextId = 1;
+const ENGINE_OUT = 0.5; // damage fraction at which traffic loses its engines
 
 export class Actor {
   constructor(opts) {
@@ -111,6 +113,13 @@ export class World {
     if (victim.side === 'player' && this.invulnerable) dmg = 0;
     victim.hp -= dmg;
     this.emit({ type: 'hit', victim, by, dmg, how });
+    // airborne traffic with half its hull gone loses its engines and glides
+    // down under our control (World.step: landing or crash)
+    if (victim.side === 'neutral' && victim.hp > 0 && !victim.ac && !victim.onGround && victim.damageFrac() >= ENGINE_OUT) {
+      victim.fly(victim.pos, victim.vel);
+      victim.ai = new GliderAI(victim);
+      this.emit({ type: 'engine-out', victim, by });
+    }
     if (victim.hp <= 0) {
       victim.hp = 0;
       victim.alive = false;
@@ -143,9 +152,15 @@ export class World {
     this.time += dt;
     for (const a of this.actors) {
       if (a.gone) continue;
-      if (!a.ac && a.side === 'neutral' && a.alive) {
-        // traffic between two scans: carry it along its last velocity
+      if (!a.ac && a.side === 'neutral' && (a.alive || a.landed)) {
+        // traffic between two scans: carry it along its last velocity; a
+        // landed one rolls out and stops
         a.prevPos = a.pos.slice();
+        if (a.landed) {
+          const v = len(a.vel);
+          a.vel = v > 0.5 ? scale(a.vel, Math.max(0, v - 2.5 * dt) / v) : [0, 0, 0];
+          a.pos[2] = a.groundAlt + 1;
+        }
         a.pos = madd(a.pos, a.vel, dt);
       }
       if (a.ac) {
@@ -155,6 +170,11 @@ export class World {
         a.ac.step(dt);
         a.syncFromModel();
         if (a.pos[2] < a.groundAlt + 2) {
+          // a glider that touches down gently and wings level has landed
+          if (a.alive && a.ai?.forcedLanding && a.vel[2] > -6 && Math.abs(a.att.phi) < 0.35) {
+            this.land(a);
+            continue;
+          }
           if (a.alive) {
             a.alive = false;
             this.emit({ type: 'kill', victim: a, by: null, how: 'ground' });
@@ -176,6 +196,21 @@ export class World {
     stepMissiles(this, dt);
     stepFlares(this, dt);
     this.checkCollisions();
+  }
+
+  // Touchdown of a gliding aircraft: from here on it rolls on the ground.
+  land(a) {
+    a.landed = true;
+    a.onGround = true;
+    a.ai = null;
+    a.ac = null;
+    a.vel = [a.vel[0], a.vel[1], 0];
+    a.pos[2] = a.groundAlt + 1;
+    const psi = a.att.psi;
+    a.att = { psi, theta: 0, phi: 0 };
+    a.f = [Math.sin(psi), Math.cos(psi), 0];
+    a.u = [0, 0, 1];
+    this.emit({ type: 'landed', victim: a });
   }
 
   // A burning aircraft rolls off and spirals down.
