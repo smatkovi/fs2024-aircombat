@@ -229,3 +229,18 @@ test('enemies never start faster than their type can fly', async () => {
   p.att = { psi: 0, theta: 0, phi: 0 };
   for (const e of makeEnemies(w, sc, p, {})) assert.ok(len(e.vel) <= 0.95 * e.type.vmax + 1e-9, `${e.name} ${len(e.vel).toFixed(0)} m/s`);
 });
+
+test('per-model profiles: stall and top speeds differ like the real aircraft', async () => {
+  const { typeForTitle } = await import('../src/profiles.js');
+  const st = (t) => typeForTitle(t).vmin * 3.6;
+  assert.ok(st('A6M Zero') < st('Spitfire') && st('Spitfire') < st('P-51D') && st('P-51D') < st('Fw 190') && st('Fw 190') < st('Me 262'));
+  const top = (title, alt) => {
+    const a = new Aircraft(typeForTitle(title), [0, 0, alt], [0, 150, 0]);
+    a.throttle = a.type.engine === 'jet' ? 2 : 1;
+    for (let i = 0; i < 60 * 240; i++) { a.steerToward([0, 1, 0], 1, 2); a.step(1 / 60); }
+    return a.speed() * 3.6;
+  };
+  const p51 = top('P-51D', 7600), ho = top('Horten Ho 229', 6000);
+  assert.ok(Math.abs(p51 - 703) < 25, `P-51 ${p51.toFixed(0)} km/h`);
+  assert.ok(ho > p51 + 150, `Ho 229 ${ho.toFixed(0)} km/h`);
+});

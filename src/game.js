@@ -5,6 +5,7 @@ import {
 } from './math.js';
 import { World, Actor } from './world.js';
 import { TYPES } from './flight.js';
+import { typeForTitle } from './profiles.js';
 import { SCENARIOS, makePlayer, makeEnemies, makeFriends, won } from './scenarios.js';
 import { leadDirection } from './ai.js';
 import { irLock, GUNS } from './weapons.js';
@@ -213,11 +214,18 @@ export class Game {
     for (const a of [...friends, ...enemies]) {
       const friend = a.side === 'friend';
       const model = friend ? this.friendModel() : this.pickModel(this.enemyModelKey(a.role));
+      // the model's own flight data (stall and top speed, roll, power)
+      const prof = a.role === 'fighter' ? typeForTitle(model.title) : null;
+      if (prof) {
+        a.type = prof;
+        const v = len(a.vel), vmax = 0.95 * prof.vmax;
+        a.fly(a.pos, v > vmax ? scale(a.vel, vmax / v) : a.vel);
+      }
       const g = this.frame.toGeo(a.pos);
       try {
         a.handle = await this.sim.spawn({ title: model.title, livery: model.livery, lat: g.lat, lon: g.lon, alt: g.alt, heading: a.att.psi * R2D, kt: len(a.vel) / 0.514444, tail: friend ? `WING${++j}` : `BANDIT${++i}` });
         this.sim.watchGround(a.handle, (gnd) => { a.groundAlt = gnd; });
-        this.log(`${a.name}: ${model.title}${model.livery ? ` [${model.livery}]` : ''} (object ${a.handle})`);
+        this.log(`${a.name}: ${model.title}${model.livery ? ` [${model.livery}]` : ''} (object ${a.handle}${prof ? `, flies as ${prof.label}, stall ${(prof.vmin * 3.6).toFixed(0)} km/h` : ''})`);
       } catch (e) {
         this.log(`could not spawn ${model.title}: ${e.message}`);
         a.alive = false;
