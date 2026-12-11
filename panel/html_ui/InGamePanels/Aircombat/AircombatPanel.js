@@ -207,6 +207,7 @@
       // status
       this.text('.ac-msg', st.msg || (sim ? 'Ready. Fly, then press START.' : ''));
       this.text('.ac-warn', st.warn || '');
+      this.text('.ac-hit', st.hit || '');
       this.bar('hp', st.hp, st.hp != null ? Math.round(st.hp * 100) + ' %' : '');
       this.bar('ammo', st.ammoMax ? st.ammo / st.ammoMax : null, st.ammoMax ? String(st.ammo) : '');
       var facts = [];

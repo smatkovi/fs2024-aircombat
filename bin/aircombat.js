@@ -195,13 +195,14 @@ async function main() {
     const input = new Input(cfg);
     input.start();
     input.on('down', (a) => log(`[${a}]`));
-    if (opt.fake) input.isHeld = () => false;
     const { readFileSync } = fs;
     const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
     const server = new PanelServer({
       cfg, saveCfg: opt.fake ? () => {} : savePanelSettings, makeSim: () => openSim(cfg, opt), audio, input, log, trace: toFile,
       port: Number(opt['panel-port'] || cfg.panelPort || 51780), version,
     });
+    // test mode: the stand-in sim's bot pilot pulls the trigger
+    if (opt.fake) input.isHeld = (a) => a === 'guns' && !!server.sim?.trigger;
     try {
       await server.run();
     } catch (e) {

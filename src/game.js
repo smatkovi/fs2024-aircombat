@@ -501,6 +501,24 @@ export class Game {
     this.sim.watchGround?.(a.trafficId, (gnd) => { a.groundAlt = gnd; });
   }
 
+  // A short message when your rounds hit: "HIT BANDIT 3 - HULL 62%" (with
+  // the number of hits on the same target in a row), "KILL - BANDIT 3".
+  noteHit(victim, killed) {
+    const now = performance.now() / 1000;
+    const same = this.hitMsg && this.hitMsg.victim === victim && now < this.hitMsg.until + 1;
+    this.hitMsg = { victim, killed, n: killed ? 0 : (same ? this.hitMsg.n : 0) + 1, until: now + (killed ? 2.5 : 1.5) };
+  }
+
+  hitText() {
+    const h = this.hitMsg;
+    if (!h || performance.now() / 1000 > h.until) return null;
+    const v = h.victim;
+    const who = v.side === 'neutral' ? 'CIVILIAN' : v.side === 'friend' ? `FRIENDLY ${v.name.split(' ')[1] || ''}`.trim()
+      : `BANDIT ${v.name.split(' ')[1] || ''}`.trim();
+    if (h.killed) return `KILL - ${who}`;
+    return `HIT ${who}${h.n > 1 ? ` x${h.n}` : ''} - HULL ${Math.max(0, Math.round((v.hp / v.maxHp) * 100))}%`;
+  }
+
   hudState() {
     const w = this.world, p = this.player;
     const msg = {
@@ -514,6 +532,8 @@ export class Game {
     if (this.warnings.terrain) warn.push('PULL UP');
     if (warn.length) out.warn = warn.join('  ');
     if (this.rearm?.from && !this.rearm.done) out.msg = `GROUND CREW ${Math.round(this.rearm.k * 100)}%`;
+    const hit = this.hitText();
+    if (hit) out.hit = hit;
     if (!w || !p) return out;
     const gun = p.guns[0];
     out.hp = p.hp / p.maxHp;
@@ -596,7 +616,10 @@ export class Game {
               this.log(`!!! you're hit: ${Math.round(p.damageFrac() * 100)} % damage`);
               A.say(step >= 3 ? 'Heavy damage!' : "You're hit!", { urgent: true });
             }
-          } else if (e.by === p && this.tickBudget-- > 0) A.play('tick', 0.8);
+          } else if (e.by === p) {
+            if (this.tickBudget-- > 0) A.play('tick', 0.8);
+            this.noteHit(e.victim, false);
+          }
           break;
         case 'kill':
           if (e.victim === p) {
@@ -607,17 +630,20 @@ export class Game {
             this.applyDamage(true);
           } else if (e.victim.side === 'neutral') {
             this.trafficDown(e.victim);
+            if (e.by === p) this.noteHit(e.victim, true);
             const dist = len(sub(e.victim.pos, p.pos));
             A.play(dist < 2500 ? 'boom' : 'farBoom', dist < 2500 ? 0.8 : 0.6);
             if (e.how === 'ground') A.say('Civilian crashed.', { urgent: true });
             else A.say(e.by === p ? 'You shot down a civilian.' : 'Civilian aircraft down.', { urgent: true });
             this.log(`*** ${e.victim.title || e.victim.name} (${e.victim.name}) down (${e.how}${e.by === p ? ", by you" : e.by ? `, by ${e.by.name}` : ""})`);
           } else if (e.victim.side === 'friend') {
+            if (e.by === p) this.noteHit(e.victim, true);
             A.say(`${callsign(e.victim)} is down!`, { urgent: true });
             this.log(`*** ${e.victim.name} down`);
           } else {
             const dist = len(sub(e.victim.pos, p.pos));
             A.play(dist < 2500 ? 'boom' : 'farBoom', dist < 2500 ? 0.8 : 0.6);
+            if (e.by === p) this.noteHit(e.victim, true);
             if (e.by === p || e.how === 'ground') {
               this.kills++;
               A.say(e.how === 'ground' ? 'Bandit crashed.' : `Splash ${NUM[this.kills] || ''}.`, { urgent: true });
@@ -762,6 +788,8 @@ export class Game {
     if (this.status && this.statusT <= 0) {
       this.statusT = 0.5;
       const parts = [`HP ${Math.round((p.hp / p.maxHp) * 100)}%`, `ammo ${gun ? gun.ammo : 0}`];
+      const hitNow = this.hitText();
+      if (hitNow) parts.unshift(hitNow);
       if (p.missiles || this.scenario.era === 'jet') parts.push(`msl ${p.missiles}`, `flr ${p.flares}`);
       const wing = w.friends();
       if (wing.length) parts.push(`wing ${wing.filter((a) => a.alive).length}/${wing.length}`);

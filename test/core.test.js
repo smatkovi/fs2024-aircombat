@@ -244,3 +244,19 @@ test('per-model profiles: stall and top speeds differ like the real aircraft', a
   assert.ok(Math.abs(p51 - 703) < 25, `P-51 ${p51.toFixed(0)} km/h`);
   assert.ok(ho > p51 + 150, `Ho 229 ${ho.toFixed(0)} km/h`);
 });
+
+test('hit and kill messages for the player', async () => {
+  const { Game } = await import('../src/game.js');
+  const g = new Game({ sim: {}, audio: { setTone() {}, say() {}, play() {} }, input: { on() {} }, cfg: {}, log: () => {} });
+  const v = { name: 'fighter 3', side: 'enemy', hp: 40, maxHp: 64 };
+  assert.equal(g.hitText(), null);
+  g.noteHit(v, false);
+  g.noteHit(v, false);
+  assert.equal(g.hitText(), 'HIT BANDIT 3 x2 - HULL 63%');
+  g.noteHit({ name: 'wingman 4', side: 'friend', hp: 10, maxHp: 60 }, false);
+  assert.match(g.hitText(), /^HIT FRIENDLY 4 - HULL 17%$/);
+  g.noteHit(v, true);
+  assert.equal(g.hitText(), 'KILL - BANDIT 3');
+  g.hitMsg.until = 0;
+  assert.equal(g.hitText(), null);
+});

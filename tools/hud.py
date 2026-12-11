@@ -19,6 +19,8 @@ AMBER = '#FFC040'
 RED = '#FF5040'
 BG = '#101410'
 FONT = ('DejaVu Sans Mono', 11, 'bold')
+BIG = ('DejaVu Sans Mono', 14, 'bold')
+YELLOW = '#FFFF60'
 W = 320
 
 pos = sys.argv[1] if len(sys.argv) > 1 else '+20+20'
@@ -86,6 +88,9 @@ def draw(s):
     if s.get('warn'):
         canvas.create_text(8, y, text=s['warn'], fill=RED, font=FONT, anchor='w')
         y += 20
+    if s.get('hit'):
+        canvas.create_text(8, y + 2, text=s['hit'], fill=YELLOW, font=BIG, anchor='w')
+        y += 26
     canvas.configure(height=y)
 
 

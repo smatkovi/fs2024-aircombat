@@ -56,6 +56,8 @@ aircombat-panel .ac-hidden { display: none; }
 aircombat-panel .ac-msg { font-weight: bold; }
 aircombat-panel .ac-warn { color: #ff5a4f; font-weight: bold; }
 aircombat-panel .ac-warn:empty { display: none; }
+aircombat-panel .ac-hit { color: #ffff60; font-weight: bold; font-size: 18px; }
+aircombat-panel .ac-hit:empty { display: none; }
 aircombat-panel .ac-bar { display: flex; align-items: center; margin: 3px 0; font-size: 13px; }
 aircombat-panel .ac-bar-name { width: 50px; color: #9aa0a6; }
 aircombat-panel .ac-bar-track { flex: 1; height: 10px; background: rgba(255, 255, 255, 0.12); }
