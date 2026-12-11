@@ -339,11 +339,27 @@ async function main() {
       console.log(`spawn failed: ${e.message}`);
       process.exit(1);
     }
+    // what the sim says about the test aircraft, each step (also in rangetest.log)
+    const { cacheDir } = await import('../src/platform.js');
+    const logFile = path.join(cacheDir(), 'rangetest.log');
+    fs.writeFileSync(logFile, `# rangetest ${m.title} [${m.livery || ''}] - ${new Date().toISOString()}\n`);
+    const note = (t) => { console.log(t); fs.appendFileSync(logFile, `${t}\n`); };
+    const report = async (km) => {
+      const list = await sim.scanTraffic(Math.max(3000, km * 1000 + 2000));
+      const me = list.find((t) => t.isUser), it = list.find((t) => t.id === obj);
+      if (!me || !it) { note(`${km} km: test aircraft not reported by the sim`); return; }
+      const fr = new LocalFrame(me.lat, me.lon);
+      const r = fr.toLocal(it.lat, it.lon, it.alt);
+      const d = Math.hypot(r[0], r[1], r[2] - me.alt);
+      note(`${km} km: real distance ${d.toFixed(0)} m; you ${me.agl.toFixed(0)} m above ground, it ${it.agl.toFixed(0)} m above ground, on ground ${it.onGround ? 'YES' : 'no'}`);
+    };
     for (const km of steps) {
       dist = km * 1000;
       console.log(`${km} km`);
       audio.say(km < 1 ? `${Math.round(km * 1000)} meters.` : `${km} kilometers.`, { urgent: true });
-      await new Promise((r) => setTimeout(r, hold * 1000));
+      await new Promise((r) => setTimeout(r, Math.min(3000, hold * 500)));
+      try { await report(km); } catch (e) { note(`${km} km: ${e.message}`); }
+      await new Promise((r) => setTimeout(r, Math.max(0, hold * 1000 - Math.min(3000, hold * 500))));
     }
     const o = obj;
     obj = null;
