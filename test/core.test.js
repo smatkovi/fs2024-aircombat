@@ -219,3 +219,13 @@ test('spotting dots sit on the line of sight to far aircraft only', async () => 
   assert.ok(angleBetween(at, sub(far.pos, p.pos)) < 0.01, 'on the line of sight');
   assert.ok(Math.abs(q.heading - 36.87) < 0.5, `faces along the sight line (hdg ${q.heading.toFixed(1)})`);
 });
+
+test('enemies never start faster than their type can fly', async () => {
+  const { SCENARIOS, makePlayer, makeEnemies } = await import('../src/scenarios.js');
+  const w = new World();
+  const sc = SCENARIOS['ww2-chase'];
+  const p = makePlayer(w, sc);
+  p.pos = [0, 0, 6000]; p.vel = [0, 250, 0]; p.groundAlt = 500; // a Ho 229 at 900 km/h
+  p.att = { psi: 0, theta: 0, phi: 0 };
+  for (const e of makeEnemies(w, sc, p, {})) assert.ok(len(e.vel) <= 0.95 * e.type.vmax + 1e-9, `${e.name} ${len(e.vel).toFixed(0)} m/s`);
+});

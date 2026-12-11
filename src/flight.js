@@ -16,26 +16,26 @@ export const TYPES = {
     label: 'WW2 fighter',
     mass: 4200, wing: 21.7, clmax: 1.45, cd0: 0.017, k: 0.067, clalpha: 5.0,
     engine: 'prop', power: 1.3e6, eta: 0.85, staticThrust: 15000, critAlt: 6000,
-    maxG: 6.5, rollRate: 100 * D2R, vmin: 50, radius: 5.5, hp: 60,
+    maxG: 6.5, rollRate: 100 * D2R, vmin: 50, radius: 5.5, hp: 60, vmax: 195,
   },
   ww2_bomber: {
     label: 'WW2 bomber',
     mass: 25000, wing: 130, clmax: 1.3, cd0: 0.025, k: 0.055, clalpha: 5.0,
     engine: 'prop', power: 3.6e6, eta: 0.8, staticThrust: 50000, critAlt: 7000,
-    maxG: 2.5, rollRate: 25 * D2R, vmin: 55, radius: 15, hp: 150,
+    maxG: 2.5, rollRate: 25 * D2R, vmin: 55, radius: 15, hp: 150, vmax: 130,
   },
   // Me 262: two Jumo 004 (8.8 kN each), no afterburner, fast but sluggish
   ww2_jet: {
     label: 'WW2 jet fighter',
     mass: 6400, wing: 21.7, clmax: 1.3, cd0: 0.025, k: 0.075, clalpha: 4.8,
     engine: 'jet', thrustMil: 17600, thrustAb: 17600,
-    maxG: 6.0, rollRate: 70 * D2R, vmin: 60, radius: 6, hp: 70,
+    maxG: 6.0, rollRate: 70 * D2R, vmin: 60, radius: 6, hp: 70, vmax: 245,
   },
   jet_fighter: {
     label: 'jet fighter',
     mass: 15000, wing: 38, clmax: 1.5, cd0: 0.022, k: 0.12, clalpha: 4.0,
     engine: 'jet', thrustMil: 98000, thrustAb: 158000,
-    maxG: 7.5, rollRate: 220 * D2R, vmin: 65, radius: 6.5, hp: 120,
+    maxG: 7.5, rollRate: 220 * D2R, vmin: 65, radius: 6.5, hp: 120, vmax: 400,
   },
 };
 

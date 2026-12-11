@@ -160,6 +160,12 @@ export class Sim {
     h.on('assignedObjectID', (r) => {
       const w = this.spawnWait.get(r.requestID);
       if (w) { this.spawnWait.delete(r.requestID); w.resolve(r.objectID); }
+      else if (r.requestID >= REQ.SPAWN && r.requestID < REQ.GROUND) {
+        // arrived after its spawn timed out: nobody flies it, take it away
+        // again (otherwise it is left in the sim as an AI aircraft)
+        this.log(`late spawn ${r.requestID} -> object ${r.objectID}, removing it`);
+        try { this.track(this.h.aIRemoveObject(r.objectID, 0), `remove late ${r.objectID}`); } catch { /* gone */ }
+      }
     });
     h.on('simObjectData', (r) => {
       if (r.requestID === REQ.PLAYER) {

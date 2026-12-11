@@ -490,8 +490,10 @@ async function main() {
     // everything also goes to a log file, for looking at a fight afterwards
     const logDir = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'aircombat');
     fs.mkdirSync(logDir, { recursive: true });
-    const logFile = path.join(logDir, 'play.log');
-    try { fs.renameSync(logFile, path.join(logDir, 'play.prev.log')); } catch { /* first run */ }
+    // test runs without the sim get their own file, so they never touch a real fight's log
+    const logName = opt.fake ? 'play-fake' : 'play';
+    const logFile = path.join(logDir, `${logName}.log`);
+    try { fs.renameSync(logFile, path.join(logDir, `${logName}.prev.log`)); } catch { /* first run */ }
     fs.writeFileSync(logFile, `# aircombat play ${process.argv.slice(3).join(' ')} - ${new Date().toISOString()}\n`);
     const toFile = (line) => { try { fs.appendFileSync(logFile, `${new Date().toISOString().slice(11, 23)} ${line}\n`); } catch { /* ignore */ } };
     const log = (...a) => {

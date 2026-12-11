@@ -199,18 +199,20 @@ function spawnOne(world, scenario, player, e, side, idx, opts) {
     Math.max(player.pos[2] + e.dalt, player.groundAlt + (side === 'friend' ? 150 : 600)),
   ];
   const h = psi + (e.hdg || 0) * D2R;
+  const type = e.role === 'bomber' ? era.bomber : (side === 'friend' && opts.friendType) || era.fighter;
   let vel;
   if (e.kt == null) {
     // formation: same velocity as the player (but not slower than ~120 kt);
-    // an enemy in front flies 10 % slower so you close in
+    // an enemy in front flies 10 % slower so you close in.  Never faster
+    // than the type can fly: a P-51 does not start at a Ho 229's speed.
     const ps = len(player.vel);
     const k = side === 'enemy' ? 0.9 : 1;
-    vel = ps > 60 ? scale([Math.sin(h) * ps, Math.cos(h) * ps, player.vel[2]], k) : [Math.sin(h) * 62, Math.cos(h) * 62, 0];
+    const v = Math.min(ps * k, 0.95 * (type.vmax || Infinity));
+    vel = ps > 60 ? scale([Math.sin(h) * ps, Math.cos(h) * ps, player.vel[2]], v / ps) : [Math.sin(h) * 62, Math.cos(h) * 62, 0];
   } else {
-    const v = e.kt * 0.514444;
+    const v = Math.min(e.kt * 0.514444, 0.95 * (type.vmax || Infinity));
     vel = [Math.sin(h) * v, Math.cos(h) * v, 0];
   }
-  const type = e.role === 'bomber' ? era.bomber : (side === 'friend' && opts.friendType) || era.fighter;
   const name = side === 'friend' ? `wingman ${idx}` : `${e.role} ${idx}`;
   const a = new Actor({ name, side, role: e.role, type });
   a.groundAlt = player.groundAlt;
