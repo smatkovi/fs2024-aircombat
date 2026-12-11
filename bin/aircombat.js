@@ -81,6 +81,7 @@ commands:
   input                   show joystick buttons and key codes as you press them
   sounds                  play every sound effect
   install-effects         build the tracer/smoke package and put it into the Community folder
+  effecttest              show the four effect objects 80 m in front of you
   selftest                run all scenarios headless (no sim)
 
 options for play:
@@ -269,6 +270,45 @@ async function main() {
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(pkg, dest, { recursive: true });
     console.log(`installed ${dest}\nRestart the sim to load it.`);
+    return;
+  }
+
+  if (cmd === 'effecttest') {
+    // the four effect objects in a row 80 m in front of you, 15 s
+    const { LocalFrame, bodyAxes, D2R, madd } = await import('../src/math.js');
+    const { EFFECT_TITLES } = await import('../src/effects.js');
+    const sim = await connectSim(cfg, opt);
+    const audio = new Audio({ volume: cfg.volume, voice: cfg.voice });
+    audio.start();
+    let last = null;
+    const objs = [];
+    sim.onPlayer = (s) => {
+      last = s;
+      const fr = new LocalFrame(s.lat, s.lon);
+      const ax = bodyAxes(s.heading * D2R, s.pitch * D2R, s.bank * D2R);
+      objs.forEach((o, i) => {
+        const q = fr.toGeo(madd(madd(madd([0, 0, s.alt], ax.f, 80), ax.r, (i - 1.5) * 12), ax.u, 4));
+        sim.setPose(o, { lat: q.lat, lon: q.lon, alt: q.alt, pitch: s.pitch, bank: 0, heading: s.heading });
+      });
+    };
+    sim.startPlayerStream();
+    while (!last) await new Promise((r) => setTimeout(r, 100));
+    for (const [kind, title] of Object.entries(EFFECT_TITLES)) {
+      try {
+        objs.push(await sim.spawnObject({ title, lat: last.lat, lon: last.lon, alt: last.alt - 500 }));
+        console.log(`${kind}: object ${objs.at(-1)}`);
+      } catch (e) {
+        console.log(`${kind}: spawn failed (${e.message}) - package installed and sim restarted?`);
+      }
+    }
+    console.log('left to right: tracer, light smoke, dark smoke, fire - 80 m ahead for 15 s');
+    audio.say('Look ahead. Tracer, light smoke, dark smoke, fire.', { urgent: true });
+    await new Promise((r) => setTimeout(r, 15000));
+    for (const o of objs) sim.remove(o);
+    await new Promise((r) => setTimeout(r, 500));
+    audio.stop();
+    sim.close();
+    setTimeout(() => process.exit(0), 300);
     return;
   }
 
