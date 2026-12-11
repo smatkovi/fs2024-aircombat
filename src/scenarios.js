@@ -75,6 +75,13 @@ export const SCENARIOS = {
     missiles: false,
     enemies: [{ role: 'fighter', bearing: 0, dist: 900, dalt: 30, hdg: 0, kt: null, calm: 6 }],
   },
+  'ww2-30v30': {
+    era: 'ww2', title: 'Big furball',
+    text: 'You and 29 wingmen against 30 fighters, 6 km ahead.',
+    friends: 29,
+    extra: 29,
+    enemies: [{ role: 'fighter', bearing: 0, dist: 6000, dalt: 300, hdg: 180, kt: 250 }],
+  },
   'jet-guns': {
     era: 'jet', title: 'Guns only',
     text: 'One jet, head-on, 4 km. Guns only.',
@@ -95,6 +102,13 @@ export const SCENARIOS = {
       { role: 'fighter', bearing: -10, dist: 15500, dalt: 600, hdg: 180, kt: 420 },
       { role: 'fighter', bearing: 10, dist: 15500, dalt: 0, hdg: 180, kt: 420, skill: 'rookie' },
     ],
+  },
+  'jet-30v30': {
+    era: 'jet', title: 'Big furball',
+    text: 'You and 29 wingmen against 30 jets, 18 km ahead.',
+    friends: 29,
+    extra: 29,
+    enemies: [{ role: 'fighter', bearing: 0, dist: 18000, dalt: 300, hdg: 180, kt: 420 }],
   },
   'jet-2v1': {
     era: 'jet', title: 'Two against one',
@@ -135,15 +149,42 @@ const SLOTS = [
 ];
 
 // Scale a scenario: n extra enemy fighters next to the first enemy fighter.
+const MAX_PER_SIDE = 40;
+
+// Scale a scenario: n extra enemy fighters around the first enemy fighter.
+// Up to four sit beside it; more fly in a block of rows of six, 160 m
+// apart and 200 m deep, seen from you.
 function extraEnemies(scenario, n) {
   const base = scenario.enemies.find((e) => e.role === 'fighter') || scenario.enemies[0];
   const out = [];
-  for (let k = 0; k < n; k++) {
-    const sgn = k % 2 ? 1 : -1;
-    const step = Math.floor(k / 2) + 1;
-    out.push({ ...base, role: 'fighter', bearing: base.bearing + sgn * 7 * step, dist: base.dist + 250 * step, dalt: base.dalt + 80 * step * sgn, skill: undefined });
+  if (n <= 4) {
+    for (let k = 0; k < n; k++) {
+      const sgn = k % 2 ? 1 : -1;
+      const step = Math.floor(k / 2) + 1;
+      out.push({ ...base, role: 'fighter', bearing: base.bearing + sgn * 7 * step, dist: base.dist + 250 * step, dalt: base.dalt + 80 * step * sgn, skill: undefined, calm: base.calm });
+    }
+    return out;
+  }
+  const b = base.bearing * D2R;
+  const u = [Math.sin(b), Math.cos(b)], pp = [Math.cos(b), -Math.sin(b)];
+  for (let k = 1; k <= n; k++) { // slot 0 is the base fighter itself
+    const col = k % 6, row = Math.floor(k / 6);
+    const lat = (col - 2.5) * 160, depth = row * 200;
+    const x = (base.dist + depth) * u[0] + lat * pp[0];
+    const y = (base.dist + depth) * u[1] + lat * pp[1];
+    out.push({ ...base, role: 'fighter', bearing: Math.atan2(x, y) / D2R, dist: Math.hypot(x, y), dalt: base.dalt + row * 40 + (col % 2) * 25, skill: k % 3 === 0 ? 'veteran' : 'rookie', calm: base.calm });
   }
   return out;
+}
+
+// Formation slot k (0-based) for wingmen: the five classic slots, then a
+// block behind you, rows of six, 150 m apart and 180 m deep.
+function wingSlot(k) {
+  if (k < SLOTS.length) return SLOTS[k];
+  const j = k - SLOTS.length;
+  const col = j % 6, row = Math.floor(j / 6) + 2;
+  const lat = (col - 2.5) * 150, back = row * 180;
+  return { bearing: Math.atan2(lat, -back) / D2R, dist: Math.hypot(lat, back), dalt: 20 + row * 25 };
 }
 
 function spawnOne(world, scenario, player, e, side, idx, opts) {
@@ -201,16 +242,17 @@ function spawnOne(world, scenario, player, e, side, idx, opts) {
 // pos/vel/att set.  opts: { skill, enemyGun, friendGun, wingmen, extra }
 export function makeEnemies(world, scenario, player, opts = {}) {
   const out = [];
-  const list = [...scenario.enemies, ...extraEnemies(scenario, opts.extra || 0)];
+  const extra = Math.min(MAX_PER_SIDE - scenario.enemies.length, (opts.extra ?? 0) + (scenario.extra ?? 0));
+  const list = [...scenario.enemies, ...extraEnemies(scenario, Math.max(0, extra))];
   list.forEach((e, i) => out.push(spawnOne(world, scenario, player, e, 'enemy', i + 1, opts)));
   return out;
 }
 
 export function makeFriends(world, scenario, player, opts = {}) {
-  const n = Math.min(SLOTS.length, opts.wingmen ?? scenario.friends ?? 0);
+  const n = Math.min(MAX_PER_SIDE - 1, opts.wingmen ?? scenario.friends ?? 0);
   const out = [];
   for (let i = 0; i < n; i++) {
-    const e = { role: 'fighter', ...SLOTS[i], hdg: 0, kt: null, skill: opts.friendSkill || 'veteran' };
+    const e = { role: 'fighter', ...wingSlot(i), hdg: 0, kt: null, skill: opts.friendSkill || 'veteran' };
     out.push(spawnOne(world, scenario, player, e, 'friend', i + 1, opts));
   }
   return out;

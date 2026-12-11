@@ -42,7 +42,10 @@ function clockOf(player, target) {
 }
 
 // radio call sign of a wingman: you are "one", wingman 1 is "two", ...
-const callsign = (a) => NUM[Number(a.name.split(' ')[1]) + 1] || 'wingman';
+const callsign = (a) => {
+  const n = Number(a.name.split(' ')[1]) + 1;
+  return NUM[n] || (Number.isFinite(n) ? String(n) : 'wingman');
+};
 
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 
@@ -499,7 +502,10 @@ export class Game {
       if (p.missiles || this.scenario.era === 'jet') parts.push(`msl ${p.missiles}`, `flr ${p.flares}`);
       const wing = w.friends();
       if (wing.length) parts.push(`wing ${wing.filter((a) => a.alive).length}/${wing.length}`);
-      for (const e of live) {
+      if (w.enemies().length > 4) parts.push(`bandits ${live.length}/${w.enemies().length}`);
+      // the four nearest bandits
+      const near4 = live.map((e) => [len(sub(e.pos, p.pos)), e]).sort((a, b) => a[0] - b[0]).slice(0, 4).map((x) => x[1]);
+      for (const e of near4) {
         const { clock, hl, dist } = clockOf(p, e);
         parts.push(`${e.name}: ${clock}h${hl} ${(dist / 1000).toFixed(1)}km ${Math.round((e.hp / e.maxHp) * 100)}%`);
       }

@@ -25,10 +25,11 @@ SimConnect part is plain TCP and should work against the sim on Windows too.
   * `jet-chase` - one jet 900 m ahead, same direction, guns only
   * `jet-guns` - one jet, guns only
   * `jet-fox2` - one jet at 12 km, two IR missiles each, then guns
+  * `ww2-30v30` / `jet-30v30` - you and 29 wingmen against 30 fighters
   * `jet-3v3` - you and two wingmen against three jets
   * `jet-2v1` - two jets at 15 km
 
-  Any scenario takes `--wingmen N` (0-5 computer wingmen on your side, flying
+  Any scenario takes `--wingmen N` (up to 39 computer wingmen on your side, flying
   your type in other liveries) and `--enemies N` (extra enemy fighters), e.g.
   `aircombat play ww2-duel --wingmen 2 --enemies 2` for 3 against 3.
 * **Enemy AI**: lead pursuit into a gun solution, lag pursuit to keep energy,
