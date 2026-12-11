@@ -403,6 +403,15 @@ export class Game {
       A.setTone('warn', { freq: 900, warnAlt: 1.35, gain: 0.14, pulse: Math.min(4 + 30 / Math.max(tti, 0.5), 25) });
     } else A.setTone('warn', { gain: 0 });
 
+    // terrain warning: easy to fly into the ground while looking around
+    this.pullUpT = (this.pullUpT || 0) - dt;
+    const agl = p.pos[2] - p.groundAlt;
+    const sink = -p.vel[2];
+    if (this.pullUpT <= 0 && !p.onGround && sink > 5 && (agl < 120 || agl < sink * 6)) {
+      this.pullUpT = 2.5;
+      A.say('Pull up! Pull up!', { urgent: true });
+    }
+
     // clock call-outs when nobody is on the nose
     this.nextCallout -= dt;
     if (c.callouts && this.nextCallout <= 0 && live.length) {
